@@ -1,5 +1,5 @@
-import { Inject, Injectable, Logger } from '@nestjs/common';
-import { and, desc, eq, inArray, ne, sql } from 'drizzle-orm';
+import { ConflictException, Inject, Injectable, Logger } from '@nestjs/common';
+import { and, desc, eq, inArray, isNull, ne, sql } from 'drizzle-orm';
 import {
   DRIZZLE_DATABASE,
   type PostgresJsDatabase,
@@ -11,6 +11,7 @@ import {
   demands,
 } from '@server/database/schema';
 import { isCurrentPendingNode } from '@server/common/approval-current-node';
+import { digestClock, digestDay } from '@shared/digest-schedule';
 import { NotifyService } from '@server/modules/notify/notify.service';
 import type {
   DailyDigestConfigResult,
@@ -21,7 +22,6 @@ import type {
 const LOCAL_ORIGIN_PATTERN: RegExp = /(localhost|127\.0\.0\.1)/iu;
 /** 逐人批量发送的并发上限 */
 const SEND_BATCH_SIZE: number = 10;
-const BUSINESS_TIME_ZONE = 'Asia/Shanghai';
 
 /** 四类待办计数（审批/评估/执行/验收） */
 type TodoRow = { userId: string; id: string; no: string; title: string; launch: string | null };
@@ -45,27 +45,6 @@ interface DigestConfigRow {
   lastSentDate: string | null;
 }
 
-/** 当前业务时区时间（日期串 + 时分） */
-function getShanghaiNow(): { dateStr: string; hour: number; minute: number } {
-  const parts: Intl.DateTimeFormatPart[] = new Intl.DateTimeFormat('en-CA', {
-    timeZone: BUSINESS_TIME_ZONE,
-    year: 'numeric',
-    month: '2-digit',
-    day: '2-digit',
-    hour: '2-digit',
-    minute: '2-digit',
-    hour12: false,
-  }).formatToParts(new Date());
-  const pick = (type: string): string =>
-    parts.find((part: Intl.DateTimeFormatPart): boolean => part.type === type)
-      ?.value ?? '';
-  return {
-    dateStr: `${pick('year')}-${pick('month')}-${pick('day')}`,
-    hour: Number(pick('hour')) % 24,
-    minute: Number(pick('minute')),
-  };
-}
-
 @Injectable()
 export class DailyDigestService {
   private readonly logger = new Logger(DailyDigestService.name);
@@ -76,22 +55,17 @@ export class DailyDigestService {
   ) {}
 
   async getConfig(): Promise<DailyDigestConfigResult> {
-    const config: DigestConfigRow | null = await this.loadConfigRow();
-    if (!config) {
-      return {
-        enabled: false,
-        sendHour: 9,
-        sendMinute: 0,
-        baseUrl: null,
-        lastSentDate: null,
-      };
-    }
+    const [config, triggerEnabled] = await Promise.all([
+      this.loadConfigRow(),
+      this.notifyService.isTriggerEnabled('daily_digest'),
+    ]);
     return {
-      enabled: config.enabled,
-      sendHour: config.sendHour,
-      sendMinute: config.sendMinute,
-      baseUrl: config.baseUrl,
-      lastSentDate: config.lastSentDate,
+      enabled: config?.enabled ?? false,
+      sendHour: config?.sendHour ?? 9,
+      sendMinute: config?.sendMinute ?? 0,
+      baseUrl: config?.baseUrl ?? null,
+      lastSentDate: config?.lastSentDate ?? null,
+      triggerEnabled,
     };
   }
 
@@ -100,30 +74,21 @@ export class DailyDigestService {
     baseUrl: string,
     operatorId: string,
   ): Promise<DailyDigestConfigResult> {
-    const existing: DigestConfigRow | null = await this.loadConfigRow();
-    const isLocalOrigin: boolean = LOCAL_ORIGIN_PATTERN.test(baseUrl);
-    if (existing) {
-      await this.db
-        .update(dailyDigestConfig)
-        .set({
-          enabled: dto.enabled,
-          sendHour: dto.sendHour,
-          sendMinute: dto.sendMinute,
-          ...(isLocalOrigin ? {} : { baseUrl }),
-          updatedAt: new Date(),
-          updatedBy: operatorId,
-        })
-        .where(eq(dailyDigestConfig.id, existing.id));
-    } else {
-      await this.db.insert(dailyDigestConfig).values({
-        singleton: true,
-        enabled: dto.enabled,
-        sendHour: dto.sendHour,
-        sendMinute: dto.sendMinute,
-        ...(isLocalOrigin ? {} : { baseUrl }),
-        updatedBy: operatorId,
-      });
-    }
+    const settings = {
+      enabled: dto.enabled,
+      sendHour: dto.sendHour,
+      sendMinute: dto.sendMinute,
+      ...(LOCAL_ORIGIN_PATTERN.test(baseUrl) ? {} : { baseUrl }),
+      updatedBy: operatorId,
+    };
+    const [saved] = await this.db.insert(dailyDigestConfig)
+      .values({ singleton: true, ...settings })
+      .onConflictDoUpdate({
+        target: dailyDigestConfig.singleton,
+        set: { ...settings, updatedAt: new Date() },
+      })
+      .returning({ id: dailyDigestConfig.id });
+    if (!saved) throw new ConflictException('每日待办设置未保存，请刷新后重试');
     return this.getConfig();
   }
 
@@ -131,30 +96,55 @@ export class DailyDigestService {
   async sendIfDue(): Promise<{ sent: boolean; reason: string }> {
     const config: DigestConfigRow | null = await this.loadConfigRow();
     if (!config || !config.enabled) return { sent: false, reason: 'disabled' };
-    const now = getShanghaiNow();
-    const minutesNow: number = now.hour * 60 + now.minute;
+    const now = digestClock();
+    const day = digestDay(now.dateStr);
+    if (day !== 'workday') {
+      if (day === 'missing_calendar') this.logger.warn('缺少当年节假日日历，已暂停每日待办自动通知');
+      return { sent: false, reason: day };
+    }
     const minutesDue: number = config.sendHour * 60 + config.sendMinute;
-    if (minutesNow < minutesDue) return { sent: false, reason: 'not_due' };
+    if (now.minutes < minutesDue) return { sent: false, reason: 'not_due' };
     if (config.lastSentDate === now.dateStr) {
       return { sent: false, reason: 'already_sent' };
     }
 
-    const summary = await this.dispatchDigest(
-      await this.aggregateTodoCounts(),
-      config.baseUrl,
-    );
-    // 触发器整体关闭时不占用当日发送标记，启用后下一轮可补发
-    if (!summary.skippedDisabled) {
-      await this.db
-        .update(dailyDigestConfig)
-        .set({ lastSentDate: now.dateStr, updatedAt: new Date() })
-        .where(eq(dailyDigestConfig.id, config.id));
+    if (!(await this.notifyService.isTriggerEnabled('daily_digest'))) {
+      return { sent: false, reason: 'trigger_disabled' };
+    }
+    const todos = await this.aggregateTodoCounts();
+    // 聚合后按原排期和上次日期原子占用当日批次，避免并发回调或管理员改期导致误发。
+    if (digestClock().dateStr !== now.dateStr) return { sent: false, reason: 'expired' };
+    const [claimed] = await this.db.update(dailyDigestConfig)
+      .set({ lastSentDate: now.dateStr, updatedAt: new Date() })
+      .where(and(
+        eq(dailyDigestConfig.id, config.id),
+        eq(dailyDigestConfig.enabled, true),
+        eq(dailyDigestConfig.sendHour, config.sendHour),
+        eq(dailyDigestConfig.sendMinute, config.sendMinute),
+        config.lastSentDate === null
+          ? isNull(dailyDigestConfig.lastSentDate)
+          : eq(dailyDigestConfig.lastSentDate, config.lastSentDate),
+      ))
+      .returning({ id: dailyDigestConfig.id });
+    if (!claimed) return { sent: false, reason: 'claimed_or_changed' };
+    const summary = await this.dispatchDigest(todos, config.baseUrl);
+    // 若整个批次都被开关拦截，可在恢复后补发。部分已发时不自动整批重试。
+    if (summary.skippedDisabled && !summary.sentCount && !summary.failedCount) {
+      const [released] = await this.db.update(dailyDigestConfig)
+        .set({ lastSentDate: config.lastSentDate, updatedAt: new Date() })
+        .where(and(eq(dailyDigestConfig.id, config.id), eq(dailyDigestConfig.lastSentDate, now.dateStr)))
+        .returning({ id: dailyDigestConfig.id });
+      if (!released) this.logger.warn('每日待办批次日期已改变，未重置');
+      return { sent: false, reason: 'trigger_disabled' };
     }
     this.logger.log(
       `每日待办汇总定时发送完成 users=${summary.userCount} sent=${summary.sentCount} ` +
         `failed=${summary.failedCount} skippedDisabled=${summary.skippedDisabled}`,
     );
-    return { sent: true, reason: 'sent' };
+    if (summary.failedCount || summary.skippedDisabled) {
+      return { sent: summary.sentCount > 0, reason: summary.sentCount ? 'partial' : 'failed' };
+    }
+    return summary.sentCount ? { sent: true, reason: 'sent' } : { sent: false, reason: 'empty' };
   }
 
   /** 手动立即发送：不影响定时发送的当日标记 */
@@ -307,7 +297,10 @@ export class DailyDigestService {
                 items: [],
               },
               baseUrl,
-            ),
+            ).catch(() => {
+              this.logger.warn('单人待办提醒发生异常，继续处理其他待办人');
+              return { status: 'failed' };
+            }),
         ),
       );
       for (const result of results) {
@@ -331,7 +324,7 @@ export class DailyDigestService {
       .map(key => stages[key] + ' ' + counts[key] + ' 条');
     return this.notifyService.sendDemandNotification('daily_digest', {
       receiverIds: [userId],
-      title: '每日待办提醒 · ' + getShanghaiNow().dateStr.slice(5),
+      title: '每日待办提醒 · ' + digestClock().dateStr.slice(5),
       note: '你有 ' + total + ' 条待办，' + parts.join('、') + '。',
       todos: counts.items,
       total,

@@ -39,6 +39,11 @@ const MAKEUP_WORKDAYS: Record<number, string[]> = {
 const holidaySet: Set<string> = new Set(Object.values(HOLIDAYS).flat());
 const makeupSet: Set<string> = new Set(Object.values(MAKEUP_WORKDAYS).flat());
 
+/** 自动提醒不能把缺少调休日历的年份直接当成普通周。工时统计仍沿用原有回退规则。 */
+export const calendarYears = Object.keys(HOLIDAYS)
+  .map(Number)
+  .filter(year => MAKEUP_WORKDAYS[year] !== undefined);
+
 export const toDayKey = (date: Date): string => {
   const year = date.getFullYear();
   const month = String(date.getMonth() + 1).padStart(2, '0');

@@ -403,8 +403,10 @@ export interface DailyDigestConfigResult {
   sendMinute: number;
   /** 通知链接基址（管理员保存配置/手动发送时自动回填，定时发送用） */
   baseUrl: string | null;
-  /** 上次定时发送日期 yyyy-MM-dd（Asia/Shanghai） */
+  /** 上次定时处理日期（含无人有待办，不代表送达） */
   lastSentDate: string | null;
+  /** 每日待办的通知触发器开关，与定时开关分开控制 */
+  triggerEnabled: boolean;
 }
 
 export interface UpdateDailyDigestConfigRequest {

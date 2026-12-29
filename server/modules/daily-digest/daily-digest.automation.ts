@@ -13,7 +13,9 @@ export class DailyDigestAutomationTasksService {
   async sendDailyDigest(): Promise<void> {
     try {
       const result = await this.dailyDigestService.sendIfDue();
-      if (result.sent) {
+      if (result.reason === 'failed' || result.reason === 'partial') {
+        this.logger.warn('每日待办汇总有通知未发出，请检查本次发送统计');
+      } else if (result.sent) {
         this.logger.log('每日待办汇总已发送');
       }
     } catch (error) {
