@@ -1,0 +1,11 @@
+// 前端 API 出口：按模块命名空间导出，跨模块 export 名不冲突
+export * as demands from './demands';
+export * as approvals from './approvals';
+export * as executions from './executions';
+export * as adminConfig from './admin-config';
+export * as roleManager from './role-manager';
+export * as analytics from './analytics';
+export * as notify from './notify';
+export * as queue from './queue';
+export * as ccs from './ccs';
+export * as dailyDigest from './daily-digest';

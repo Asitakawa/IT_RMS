@@ -1,0 +1,357 @@
+import { Inject, Injectable, Logger } from '@nestjs/common';
+import { and, desc, eq, inArray, ne, sql } from 'drizzle-orm';
+import {
+  DRIZZLE_DATABASE,
+  type PostgresJsDatabase,
+} from '@lark-apaas/fullstack-nestjs-core';
+import {
+  approvalTasks,
+  dailyDigestConfig,
+  demandExecutions,
+  demands,
+} from '@server/database/schema';
+import { isCurrentPendingNode } from '@server/common/approval-current-node';
+import { NotifyService } from '@server/modules/notify/notify.service';
+import type {
+  DailyDigestConfigResult,
+  DailyDigestSendResult,
+  UpdateDailyDigestConfigRequest,
+} from '@shared/api.interface';
+
+const LOCAL_ORIGIN_PATTERN: RegExp = /(localhost|127\.0\.0\.1)/iu;
+/** 逐人批量发送的并发上限 */
+const SEND_BATCH_SIZE: number = 10;
+const BUSINESS_TIME_ZONE = 'Asia/Shanghai';
+
+/** 四类待办计数（审批/评估/执行/验收） */
+type TodoRow = { userId: string; id: string; no: string; title: string; launch: string | null };
+const todoColumns = { id: demands.id, no: demands.demandNo, title: demands.title, launch: demands.plannedLaunchDate };
+const stages = { approve: '待审批', evaluate: '待评估', execute: '待执行', accept: '待验收' };
+
+interface UserTodoCounts {
+  items: (Omit<TodoRow, 'userId'> & { stage: string })[];
+  approve: number;
+  evaluate: number;
+  execute: number;
+  accept: number;
+}
+
+interface DigestConfigRow {
+  id: string;
+  enabled: boolean;
+  sendHour: number;
+  sendMinute: number;
+  baseUrl: string | null;
+  lastSentDate: string | null;
+}
+
+/** 当前业务时区时间（日期串 + 时分） */
+function getShanghaiNow(): { dateStr: string; hour: number; minute: number } {
+  const parts: Intl.DateTimeFormatPart[] = new Intl.DateTimeFormat('en-CA', {
+    timeZone: BUSINESS_TIME_ZONE,
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+    hour: '2-digit',
+    minute: '2-digit',
+    hour12: false,
+  }).formatToParts(new Date());
+  const pick = (type: string): string =>
+    parts.find((part: Intl.DateTimeFormatPart): boolean => part.type === type)
+      ?.value ?? '';
+  return {
+    dateStr: `${pick('year')}-${pick('month')}-${pick('day')}`,
+    hour: Number(pick('hour')) % 24,
+    minute: Number(pick('minute')),
+  };
+}
+
+@Injectable()
+export class DailyDigestService {
+  private readonly logger = new Logger(DailyDigestService.name);
+
+  constructor(
+    @Inject(DRIZZLE_DATABASE) private readonly db: PostgresJsDatabase,
+    private readonly notifyService: NotifyService,
+  ) {}
+
+  async getConfig(): Promise<DailyDigestConfigResult> {
+    const config: DigestConfigRow | null = await this.loadConfigRow();
+    if (!config) {
+      return {
+        enabled: false,
+        sendHour: 9,
+        sendMinute: 0,
+        baseUrl: null,
+        lastSentDate: null,
+      };
+    }
+    return {
+      enabled: config.enabled,
+      sendHour: config.sendHour,
+      sendMinute: config.sendMinute,
+      baseUrl: config.baseUrl,
+      lastSentDate: config.lastSentDate,
+    };
+  }
+
+  async updateConfig(
+    dto: UpdateDailyDigestConfigRequest,
+    baseUrl: string,
+    operatorId: string,
+  ): Promise<DailyDigestConfigResult> {
+    const existing: DigestConfigRow | null = await this.loadConfigRow();
+    const isLocalOrigin: boolean = LOCAL_ORIGIN_PATTERN.test(baseUrl);
+    if (existing) {
+      await this.db
+        .update(dailyDigestConfig)
+        .set({
+          enabled: dto.enabled,
+          sendHour: dto.sendHour,
+          sendMinute: dto.sendMinute,
+          ...(isLocalOrigin ? {} : { baseUrl }),
+          updatedAt: new Date(),
+          updatedBy: operatorId,
+        })
+        .where(eq(dailyDigestConfig.id, existing.id));
+    } else {
+      await this.db.insert(dailyDigestConfig).values({
+        singleton: true,
+        enabled: dto.enabled,
+        sendHour: dto.sendHour,
+        sendMinute: dto.sendMinute,
+        ...(isLocalOrigin ? {} : { baseUrl }),
+        updatedBy: operatorId,
+      });
+    }
+    return this.getConfig();
+  }
+
+  /** 定时入口：到达配置时刻且今日未发送时补发（catch-up 语义，跨天不补） */
+  async sendIfDue(): Promise<{ sent: boolean; reason: string }> {
+    const config: DigestConfigRow | null = await this.loadConfigRow();
+    if (!config || !config.enabled) return { sent: false, reason: 'disabled' };
+    const now = getShanghaiNow();
+    const minutesNow: number = now.hour * 60 + now.minute;
+    const minutesDue: number = config.sendHour * 60 + config.sendMinute;
+    if (minutesNow < minutesDue) return { sent: false, reason: 'not_due' };
+    if (config.lastSentDate === now.dateStr) {
+      return { sent: false, reason: 'already_sent' };
+    }
+
+    const summary = await this.dispatchDigest(
+      await this.aggregateTodoCounts(),
+      config.baseUrl,
+    );
+    // 触发器整体关闭时不占用当日发送标记，启用后下一轮可补发
+    if (!summary.skippedDisabled) {
+      await this.db
+        .update(dailyDigestConfig)
+        .set({ lastSentDate: now.dateStr, updatedAt: new Date() })
+        .where(eq(dailyDigestConfig.id, config.id));
+    }
+    this.logger.log(
+      `每日待办汇总定时发送完成 users=${summary.userCount} sent=${summary.sentCount} ` +
+        `failed=${summary.failedCount} skippedDisabled=${summary.skippedDisabled}`,
+    );
+    return { sent: true, reason: 'sent' };
+  }
+
+  /** 手动立即发送：不影响定时发送的当日标记 */
+  async sendNow(baseUrl: string): Promise<DailyDigestSendResult> {
+    const config: DigestConfigRow | null = await this.loadConfigRow();
+    let effectiveBase: string | null = config?.baseUrl ?? null;
+    if (!LOCAL_ORIGIN_PATTERN.test(baseUrl)) {
+      effectiveBase = baseUrl;
+      if (config) {
+        await this.db
+          .update(dailyDigestConfig)
+          .set({ baseUrl, updatedAt: new Date() })
+          .where(eq(dailyDigestConfig.id, config.id));
+      }
+    }
+    const summary = await this.dispatchDigest(
+      await this.aggregateTodoCounts(),
+      effectiveBase,
+    );
+    this.logger.log(
+      `每日待办汇总手动发送完成 users=${summary.userCount} sent=${summary.sentCount} ` +
+        `failed=${summary.failedCount} skippedDisabled=${summary.skippedDisabled}`,
+    );
+    return { ...summary, sentAt: new Date().toISOString() };
+  }
+
+  async myTodos(userId: string) {
+    if (!userId?.trim()) return [];
+    return (await this.aggregateTodoCounts(userId)).get(userId)?.items ?? [];
+  }
+
+  /** 四类待办按人聚合：审批（当前节点+审批中）/ 评估（评估中）/ 执行（执行中任务）/ 验收（待验收需求提交人） */
+  private async aggregateTodoCounts(viewer?: string): Promise<Map<string, UserTodoCounts>> {
+    const [approveRows, evaluateRows, executeRows, acceptRows]: TodoRow[][] = await Promise.all([
+      this.db
+        .select({
+          userId: sql<string>`(${approvalTasks.approverUser}).user_id`,
+          ...todoColumns,
+        })
+        .from(approvalTasks)
+        .innerJoin(demands, eq(demands.id, approvalTasks.demandId))
+        .where(
+          and(
+            eq(approvalTasks.status, 'pending'),
+            ne(approvalTasks.approverType, 'evaluation'),
+            eq(demands.status, 'new'),
+            eq(demands.archived, false),
+            viewer ? eq(approvalTasks.approverUser, viewer) : undefined,
+            isCurrentPendingNode,
+          ),
+        )
+        .groupBy(sql`(${approvalTasks.approverUser}).user_id`, demands.id)
+        .orderBy(desc(demands.demandNo)),
+      this.db
+        .select({
+          userId: sql<string>`(${approvalTasks.approverUser}).user_id`,
+          ...todoColumns,
+        })
+        .from(approvalTasks)
+        .innerJoin(demands, eq(demands.id, approvalTasks.demandId))
+        .where(
+          and(
+            eq(approvalTasks.status, 'pending'),
+            eq(approvalTasks.approverType, 'evaluation'),
+            eq(demands.status, 'evaluating'),
+            eq(demands.archived, false),
+            viewer ? eq(approvalTasks.approverUser, viewer) : undefined,
+          ),
+        )
+        .groupBy(sql`(${approvalTasks.approverUser}).user_id`, demands.id)
+        .orderBy(desc(demands.demandNo)),
+      this.db
+        .select({
+          userId: sql<string>`(${demandExecutions.assignee}).user_id`,
+          ...todoColumns,
+        })
+        .from(demandExecutions)
+        .innerJoin(demands, eq(demands.id, demandExecutions.demandId))
+        .where(
+          and(
+            inArray(demandExecutions.status, ['pending', 'in_progress']),
+            eq(demands.status, 'in_progress'),
+            eq(demands.archived, false),
+            viewer ? eq(demandExecutions.assignee, viewer) : undefined,
+          ),
+        )
+        .groupBy(sql`(${demandExecutions.assignee}).user_id`, demands.id)
+        .orderBy(desc(demands.demandNo)),
+      this.db
+        .select({
+          userId: sql<string>`(${demands.submitter}).user_id`,
+          ...todoColumns,
+        })
+        .from(demands)
+        .where(
+          and(
+            eq(demands.status, 'pending_acceptance'),
+            eq(demands.archived, false),
+            viewer ? eq(demands.submitter, viewer) : undefined,
+          ),
+        )
+        .groupBy(sql`(${demands.submitter}).user_id`, demands.id)
+        .orderBy(desc(demands.demandNo)),
+    ]);
+
+    const countsByUser: Map<string, UserTodoCounts> = new Map();
+    const merge = (
+      rows: TodoRow[],
+      key: keyof typeof stages,
+    ): void => {
+      for (const row of rows) {
+        const entry: UserTodoCounts =
+          countsByUser.get(row.userId) ??
+          { approve: 0, evaluate: 0, execute: 0, accept: 0, items: [] };
+        entry[key]++;
+        if (viewer || entry.items.length < 5) {
+          entry.items.push({ id: row.id, no: row.no, title: row.title, launch: row.launch, stage: stages[key] });
+        }
+        countsByUser.set(row.userId, entry);
+      }
+    };
+    merge(approveRows, 'approve');
+    merge(evaluateRows, 'evaluate');
+    merge(executeRows, 'execute');
+    merge(acceptRows, 'accept');
+    return countsByUser;
+  }
+
+  /** 逐人发送（每人内容不同），分批限并发；汇总成功/失败计数 */
+  private async dispatchDigest(
+    countsByUser: Map<string, UserTodoCounts>,
+    baseUrl: string | null,
+  ): Promise<Omit<DailyDigestSendResult, 'sentAt'>> {
+    const userIds: string[] = Array.from(countsByUser.keys());
+    let sentCount: number = 0;
+    let failedCount: number = 0;
+    let skippedDisabled: boolean = false;
+    for (let i = 0; i < userIds.length; i += SEND_BATCH_SIZE) {
+      const batch: string[] = userIds.slice(i, i + SEND_BATCH_SIZE);
+      const results = await Promise.all(
+        batch.map(
+          (userId: string): Promise<{ status: string }> =>
+            this.sendUserDigest(
+              userId,
+              countsByUser.get(userId) ?? {
+                approve: 0,
+                evaluate: 0,
+                execute: 0,
+                accept: 0,
+                items: [],
+              },
+              baseUrl,
+            ),
+        ),
+      );
+      for (const result of results) {
+        if (result.status === 'sent') sentCount += 1;
+        else if (result.status === 'failed') failedCount += 1;
+        else if (result.status === 'skipped_disabled') skippedDisabled = true;
+      }
+    }
+    return { userCount: userIds.length, sentCount, failedCount, skippedDisabled };
+  }
+
+  private async sendUserDigest(
+    userId: string,
+    counts: UserTodoCounts,
+    baseUrl: string | null,
+  ): Promise<{ status: string }> {
+    const total = counts.approve + counts.evaluate + counts.execute + counts.accept;
+    if (!total) return { status: 'skipped_empty' };
+    const parts = (Object.keys(stages) as (keyof typeof stages)[])
+      .filter(key => counts[key] > 0)
+      .map(key => stages[key] + ' ' + counts[key] + ' 条');
+    return this.notifyService.sendDemandNotification('daily_digest', {
+      receiverIds: [userId],
+      title: '每日待办提醒 · ' + getShanghaiNow().dateStr.slice(5),
+      note: '你有 ' + total + ' 条待办，' + parts.join('、') + '。',
+      todos: counts.items,
+      total,
+      linkPath: '/todos',
+      origin: baseUrl,
+    });
+  }
+
+  private async loadConfigRow(): Promise<DigestConfigRow | null> {
+    const [row] = await this.db
+      .select({
+        id: dailyDigestConfig.id,
+        enabled: dailyDigestConfig.enabled,
+        sendHour: dailyDigestConfig.sendHour,
+        sendMinute: dailyDigestConfig.sendMinute,
+        baseUrl: dailyDigestConfig.baseUrl,
+        lastSentDate: dailyDigestConfig.lastSentDate,
+      })
+      .from(dailyDigestConfig)
+      .limit(1);
+    return row ?? null;
+  }
+}
