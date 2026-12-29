@@ -123,10 +123,10 @@ const RecycleBin: React.FC = () => {
   );
 
   return (
-    <div className="mx-auto w-full max-w-[1300px] space-y-8 px-6 py-10 rise">
-      <header className="flex flex-wrap items-end justify-between gap-4 border-b border-border/60 pb-6">
+    <div className="gate-page gate-stack rise">
+      <header className="flex flex-wrap items-center justify-between gap-4">
         <div>
-          <h1 className="text-5xl font-bold tracking-tight md:text-6xl">回收站</h1>
+          <h1 className="gate-page-title">回收站</h1>
         </div>
       </header>
 

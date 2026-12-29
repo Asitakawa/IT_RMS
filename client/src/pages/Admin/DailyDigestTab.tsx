@@ -143,7 +143,7 @@ const DailyDigestTab = () => {
 
   if (isLoading || !data) {
     return (
-      <div className="space-y-6">
+      <div className="space-y-5">
         <Card>
           <SectionSkeleton rows={1} />
         </Card>
@@ -164,11 +164,11 @@ const DailyDigestTab = () => {
   const triggerOff = data.triggerEnabled === false;
   return (
     <div className="space-y-6">
-      <Card className="flex flex-wrap items-center gap-3 p-4">
+      <Card className="flex flex-wrap items-center gap-3 border-primary/10 bg-primary/5 p-4">
         <span className="flex size-9 shrink-0 items-center justify-center rounded-sm bg-primary/10 text-violet">
           <BellRing className="size-4.5" aria-hidden="true" />
         </span>
-        <p className="text-[13px] text-muted-foreground">
+        <p className="min-w-0 flex-1 text-[13px] text-violet">
           {triggerOff
             ? '通知触发器已关闭，自动和手动提醒均不会发送'
             : data.enabled
@@ -187,7 +187,7 @@ const DailyDigestTab = () => {
 
       <SectionCard title="每日待办汇总">
         <div className="space-y-5 p-5">
-          <div className="flex flex-wrap items-start justify-between gap-4">
+          <div className="flex items-start justify-between gap-4 border-b border-border/70 pb-5">
             <div className="min-w-0">
               <Label htmlFor="digest-enabled" className="text-[14px] font-medium">
                 工作日自动提醒
@@ -258,7 +258,7 @@ const DailyDigestTab = () => {
             </p>
           </div>
 
-          <div className="space-y-1 rounded-sm bg-muted px-4 py-3 text-[13px]" aria-live="polite">
+          <div className="space-y-1.5 rounded-sm bg-muted px-4 py-3 text-[13px]" aria-live="polite">
             <p className="font-medium">
               {dirty ? '保存后 · ' : ''}
               {!enabled ? '自动提醒关闭' : triggerOff ? '请先启用每日待办通知触发器'

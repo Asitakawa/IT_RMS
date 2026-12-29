@@ -24,9 +24,9 @@ import TriggerTab from './TriggerTab';
 import QueueConfigTab from './QueueConfigTab';
 import DailyDigestTab from './DailyDigestTab';
 
-/** tab 选中态：草绿浅底 + 可读绿文字 */
+/** tab 选中态：沿用原主题紫色与文字颜色 */
 const TAB_TRIGGER_CLASS =
-  'flex-none rounded-sm px-3 text-muted-foreground hover:bg-accent data-[state=active]:bg-primary/10 data-[state=active]:font-semibold data-[state=active]:text-violet';
+  'h-9 flex-none rounded-sm px-3 text-[13px] text-muted-foreground hover:bg-accent data-[state=active]:bg-primary/10 data-[state=active]:font-semibold data-[state=active]:text-violet';
 
 /** 后台管理：管理员与超级管理员可访问，任命/干预仅超级管理员 */
 const Admin = () => {
@@ -37,7 +37,7 @@ const Admin = () => {
 
   if (isLoading) {
     return (
-      <div className="mx-auto w-full max-w-[1300px] px-6 py-10">
+      <div className="gate-page">
         <Skeleton className="h-14 w-64" />
         <Skeleton className="mt-4 h-5 w-full max-w-md" />
         <Skeleton className="mt-8 h-64 w-full rounded-lg" />
@@ -50,13 +50,13 @@ const Admin = () => {
 
   if (!canManage) {
     return (
-      <div className="mx-auto w-full max-w-[1300px] px-6 py-10 rise">
-        <header className="flex flex-wrap items-end justify-between gap-4 border-b border-border/60 pb-6">
+      <div className="gate-page rise">
+        <header className="flex flex-wrap items-center justify-between gap-4">
           <div>
-            <h1 className="text-5xl md:text-6xl font-bold tracking-tight">后台管理</h1>
+            <h1 className="gate-page-title">后台管理</h1>
           </div>
         </header>
-        <Card className="mt-8">
+        <Card className="gate-body">
           <Empty className="py-16">
             <EmptyHeader>
               <EmptyMedia variant="icon">
@@ -80,15 +80,15 @@ const Admin = () => {
   }
 
   return (
-    <div className="mx-auto w-full max-w-[1300px] px-6 py-10 rise">
-      <header className="flex flex-wrap items-end justify-between gap-4 border-b border-border/60 pb-6">
+    <div className="gate-page rise">
+      <header className="flex flex-wrap items-center justify-between gap-4">
         <div>
-          <h1 className="text-5xl md:text-6xl font-bold tracking-tight">后台管理</h1>
+          <h1 className="gate-page-title">后台管理</h1>
         </div>
       </header>
 
-      <Tabs defaultValue="departments" className="mt-8 gap-6">
-        <TabsList className="h-auto w-full flex-wrap justify-start gap-1 rounded-sm border border-border bg-secondary p-1 md:w-fit">
+      <Tabs defaultValue="departments" className="gate-body gap-5">
+        <TabsList className="h-auto w-full flex-wrap justify-start gap-1 rounded-lg border border-border/80 bg-card p-1.5 shadow-sm">
           <TabsTrigger value="departments" className={TAB_TRIGGER_CLASS}>
             部门架构
           </TabsTrigger>

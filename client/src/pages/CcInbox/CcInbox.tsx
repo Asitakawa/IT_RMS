@@ -84,12 +84,12 @@ export default function CcInbox() {
   };
 
   return (
-    <div className="mx-auto w-full max-w-[1300px] px-6 py-10">
-      <header className="flex flex-wrap items-end justify-between gap-4 border-b border-border/60 pb-6">
-        <h1 className="text-5xl md:text-6xl font-bold tracking-tight">抄送我</h1>
+    <div className="gate-page">
+      <header className="flex flex-wrap items-center justify-between gap-4">
+        <h1 className="gate-page-title">抄送我</h1>
       </header>
 
-      <div className="mt-8">
+      <div className="gate-body">
         {isLoading ? (
           <CcInboxSkeleton />
         ) : isError ? (

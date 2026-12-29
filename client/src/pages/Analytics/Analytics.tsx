@@ -58,7 +58,7 @@ import type { AnalyticsPalette } from './analytics-colors';
 
 /** 页面骨架：标题区 + KPI 卡（含累计工时宽卡）+ 图表卡，与最终布局同构 */
 const PageSkeleton = () => (
-  <div className="mx-auto w-full max-w-[1300px] px-6 py-10">
+  <div className="gate-page">
     <Skeleton className="h-14 w-64" />
     <Skeleton className="mt-4 h-5 w-full max-w-md" />
     <div className="mt-8 grid grid-cols-2 gap-6 lg:grid-cols-3 xl:grid-cols-6">
@@ -199,10 +199,10 @@ const AnalyticsContent = () => {
   const assigneeHeight = Math.max(320, assigneeStats.length * 34 + 96);
 
   return (
-    <div className="mx-auto w-full min-w-0 max-w-[1300px] px-4 py-6 rise sm:px-6 sm:py-8">
+    <div className="gate-page rise">
       <header className="space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-3">
-          <h1 className="text-3xl font-bold tracking-tight sm:text-4xl">数据分析</h1>
+          <h1 className="gate-page-title">数据分析</h1>
           <div className="flex items-center gap-2">
             <Button size="icon" variant="ghost" aria-label="刷新数据" disabled={isFetching} onClick={() => void refetch()}>
               <RefreshCw className={isFetching ? 'size-4 animate-spin' : 'size-4'} aria-hidden="true" />
@@ -363,15 +363,15 @@ const Analytics = () => {
 
   if (!canView) {
     return (
-      <div className="mx-auto w-full max-w-[1300px] px-6 py-10 rise">
-        <header className="flex flex-wrap items-end justify-between gap-4 border-b border-border/60 pb-6">
+      <div className="gate-page rise">
+        <header className="flex flex-wrap items-center justify-between gap-4">
           <div>
-            <h1 className="text-5xl font-bold tracking-tight md:text-6xl">
+            <h1 className="gate-page-title">
               数据分析
             </h1>
           </div>
         </header>
-        <Card className="mt-8">
+        <Card className="gate-body">
           <Empty className="py-16">
             <EmptyHeader>
               <EmptyMedia variant="icon">

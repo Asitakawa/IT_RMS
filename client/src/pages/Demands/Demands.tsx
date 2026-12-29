@@ -221,6 +221,9 @@ const Demands: React.FC<DemandsProps> = ({ perspective = 'mine', preset }) => {
   const [editingId, setEditingId] = useState<string | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<DeleteTarget | null>(null);
   const [archiveTarget, setArchiveTarget] = useState<DemandSummary | null>(null);
+  const [pinEdges, setPinEdges] = useState(() =>
+    typeof window !== 'undefined' && window.matchMedia('(min-width: 1024px)').matches,
+  );
   const [isCompact, setIsCompact] = useState<boolean>(
     () => typeof window !== 'undefined' && window.matchMedia(COMPACT_QUERY).matches,
   );
@@ -257,6 +260,15 @@ const Demands: React.FC<DemandsProps> = ({ perspective = 'mine', preset }) => {
       window.clearTimeout(timer);
     };
   }, [keywordInput, filters.keyword, searchParams, setSearchParams]);
+
+  // 表格两侧固定列在小屏会挡住正文，窄屏允许整表横滑。
+  useEffect(() => {
+    const query = window.matchMedia('(min-width: 1024px)');
+    const sync = () => setPinEdges(query.matches);
+    sync();
+    query.addEventListener('change', sync);
+    return () => query.removeEventListener('change', sync);
+  }, []);
 
   // 窄视口隐藏低优先列，宽视口恢复完整列
   useEffect(() => {
@@ -390,7 +402,7 @@ const Demands: React.FC<DemandsProps> = ({ perspective = 'mine', preset }) => {
         dataIndex: 'demandNo',
         key: 'demandNo',
         width: 150,
-        fixed: 'left',
+        fixed: pinEdges ? 'left' : undefined,
         render: (demandNo: string, record: DemandSummary) => (
           <Link
             to={perspective === 'all' ? `/manage/demands/${record.id}` : `/demands/${record.id}`}
@@ -554,7 +566,7 @@ const Demands: React.FC<DemandsProps> = ({ perspective = 'mine', preset }) => {
         title: '操作',
         key: 'actions',
         width: 168,
-        fixed: 'right',
+        fixed: pinEdges ? 'right' : undefined,
         render: (_: unknown, record: DemandSummary) => {
           const showArchive: boolean =
             record.canArchive && !record.archived && perspective === 'all';
@@ -640,7 +652,7 @@ const Demands: React.FC<DemandsProps> = ({ perspective = 'mine', preset }) => {
         },
       },
     ],
-    [handleRequestDelete, handleUnarchive, viewerIsAdmin, perspective, preset],
+    [handleRequestDelete, handleUnarchive, viewerIsAdmin, perspective, preset, pinEdges],
   );
 
   /** 池页面列少且关键（评估人/执行人等），窄视口不做隐藏，仅台账收敛低优先列 */
@@ -655,10 +667,10 @@ const Demands: React.FC<DemandsProps> = ({ perspective = 'mine', preset }) => {
   );
 
   return (
-    <div className="mx-auto w-full max-w-[1300px] space-y-8 px-6 py-10 rise">
-      <header className="flex flex-wrap items-end justify-between gap-4 border-b border-border/60 pb-6">
+    <div className="gate-page space-y-5 rise">
+      <header className="flex flex-wrap items-center justify-between gap-4">
         <div>
-          <h1 className="text-5xl font-bold tracking-tight md:text-6xl">
+          <h1 className="gate-page-title">
             {pool
               ? pool.title
               : perspective === 'all'
@@ -745,7 +757,7 @@ const Demands: React.FC<DemandsProps> = ({ perspective = 'mine', preset }) => {
       ) : null}
 
       <Card>
-        <CardContent className="overflow-hidden p-0">
+        <CardContent className="overflow-hidden rounded-lg p-0">
           <Table<DemandSummary>
             columns={visibleColumns}
             dataSource={items}

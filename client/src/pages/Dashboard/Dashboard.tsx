@@ -33,10 +33,10 @@ const Dashboard = () => {
   const summaryText: string | null = buildSummary(data?.stats);
 
   return (
-    <div className="mx-auto w-full max-w-[1300px] px-6 py-10 rise">
-      <header className="flex flex-wrap items-end justify-between gap-4 border-b border-border/60 pb-6">
+    <div className="gate-page rise">
+      <header className="flex flex-wrap items-center justify-between gap-4">
         <div>
-          <h1 className="text-5xl md:text-6xl font-bold tracking-tight">
+          <h1 className="gate-page-title">
             概览工作台
           </h1>
           <p className="mt-2 text-[13px] leading-5 text-muted-foreground">
@@ -71,7 +71,7 @@ const Dashboard = () => {
         </div>
       </header>
 
-      <div className="mt-8 space-y-8">
+      <div className="gate-body gate-stack">
         {isError ? (
           <Alert variant="destructive">
             <TriangleAlert aria-hidden="true" />

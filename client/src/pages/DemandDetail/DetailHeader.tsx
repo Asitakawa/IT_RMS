@@ -54,7 +54,7 @@ export const DetailHeader = ({ demand, isManageZone }: DetailHeaderProps) => {
         返回
       </Button>
 
-      <header className="border-b border-border/60 pb-6">
+      <header>
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex flex-wrap items-center gap-2">
             <span className="tnum text-[13px] font-medium text-muted-foreground">
@@ -66,7 +66,7 @@ export const DetailHeader = ({ demand, isManageZone }: DetailHeaderProps) => {
           <CcDemandDialog demand={demand} />
         </div>
 
-        <h1 className="mt-3 text-4xl font-bold leading-[1.15] tracking-tight text-foreground line-clamp-2 break-words md:text-5xl">
+        <h1 className="mt-3 gate-page-title line-clamp-2 text-foreground">
           {demand.title}
         </h1>
 

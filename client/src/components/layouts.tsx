@@ -92,6 +92,8 @@ const AppShell = ({ navItems, primaryAction, footerLink }: AppShellProps) => {
         key={item.to}
         to={item.to}
         end={item.end}
+        title={!mobile && collapsed ? item.label : undefined}
+        aria-label={!mobile && collapsed ? item.label : undefined}
         className={({ isActive }) =>
           cn(
             'flex items-center rounded-sm text-sm transition-colors',
@@ -99,7 +101,7 @@ const AppShell = ({ navItems, primaryAction, footerLink }: AppShellProps) => {
               ? 'shrink-0 gap-1.5 px-3 py-1.5 text-[13px]'
               : cn('py-2', collapsed ? 'justify-center px-2' : 'gap-3 px-3'),
             isActive
-              ? 'bg-primary/10 text-foreground font-semibold [&_svg]:text-violet'
+              ? 'bg-primary/10 text-violet font-semibold'
               : 'text-muted-foreground hover:bg-accent hover:text-foreground'
           )
         }
@@ -116,7 +118,7 @@ const AppShell = ({ navItems, primaryAction, footerLink }: AppShellProps) => {
           />
         )}
         {mobile ? item.label : !collapsed && item.label}
-        {showBadge && !collapsed ? (
+        {showBadge && (mobile || !collapsed) ? (
           <span className={cn(NAV_BADGE_PILL, mobile ? 'ml-1' : 'ml-auto')}>
             {formatNavBadge(badge)}
           </span>
@@ -161,7 +163,7 @@ const AppShell = ({ navItems, primaryAction, footerLink }: AppShellProps) => {
           />
         </button>
         {open && (
-          <div className="ml-4 space-y-1 border-l border-border/60 pl-2">
+          <div className="gate-subnav ml-5 space-y-0.5 border-l border-border pl-2">
             {children.map((child: NavItem) => renderNavLink(child, false))}
           </div>
         )}
@@ -175,6 +177,8 @@ const AppShell = ({ navItems, primaryAction, footerLink }: AppShellProps) => {
       <NavLink
         to={footerLink.to}
         onClick={footerLink.onClick}
+        title={!mobile && collapsed ? footerLink.label : undefined}
+        aria-label={!mobile && collapsed ? footerLink.label : undefined}
         className={({ isActive }) =>
           cn(
             'flex items-center rounded-sm text-sm transition-colors',
@@ -182,7 +186,7 @@ const AppShell = ({ navItems, primaryAction, footerLink }: AppShellProps) => {
               ? 'shrink-0 gap-1.5 text-[13px]'
               : cn('py-2', collapsed ? 'justify-center px-2' : 'gap-3 px-3'),
             isActive
-              ? 'bg-primary/10 text-foreground font-semibold [&_svg]:text-violet'
+              ? 'bg-primary/10 text-violet font-semibold'
               : 'text-muted-foreground hover:bg-accent hover:text-foreground'
           )
         }
@@ -210,7 +214,7 @@ const AppShell = ({ navItems, primaryAction, footerLink }: AppShellProps) => {
   };
 
   return (
-    <div className="flex h-screen overflow-hidden bg-background">
+    <div className="gate-shell flex h-dvh overflow-hidden bg-background">
       <aside
         className={cn(
           'hidden md:flex shrink-0 flex-col bg-sidebar text-sidebar-foreground border-r border-border motion-safe:transition-[width] motion-safe:duration-200',
@@ -219,7 +223,7 @@ const AppShell = ({ navItems, primaryAction, footerLink }: AppShellProps) => {
       >
         <div
           className={cn(
-            'flex items-center gap-2.5 h-16 shrink-0',
+            'flex items-center gap-3 h-[76px] shrink-0',
             collapsed ? 'justify-center px-2' : 'px-5'
           )}
         >
@@ -229,7 +233,7 @@ const AppShell = ({ navItems, primaryAction, footerLink }: AppShellProps) => {
             className="size-8 rounded-lg object-cover shrink-0"
           />
           {!collapsed && (
-            <span className="min-w-0 truncate pl-2 text-left text-lg font-semibold leading-tight text-foreground">
+            <span className="min-w-0 truncate text-left text-xl font-semibold leading-tight text-foreground">
               登机口
             </span>
           )}
@@ -258,7 +262,7 @@ const AppShell = ({ navItems, primaryAction, footerLink }: AppShellProps) => {
         )}
 
         <nav
-          className="flex-1 px-3 py-2 space-y-1 overflow-y-auto"
+          className="flex-1 px-3 pb-3 space-y-1 overflow-y-auto"
           data-tour="sidebar-nav"
         >
           {navItems.map((item) =>
@@ -334,7 +338,7 @@ const AppShell = ({ navItems, primaryAction, footerLink }: AppShellProps) => {
           {renderFooterLink(true)}
         </div>
 
-        <main className="flex-1 overflow-y-auto">
+        <main className="gate-main min-w-0 flex-1 overflow-y-auto">
           <Outlet />
         </main>
       </div>

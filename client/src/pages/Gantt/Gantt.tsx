@@ -102,16 +102,16 @@ const Gantt: React.FC<GanttProps> = ({ perspective = 'mine' }) => {
     demandStatus !== 'all' || Boolean(from) || Boolean(to);
 
   return (
-    <div className="mx-auto w-full max-w-[1300px] px-6 py-10 rise">
-      <header className="flex flex-wrap items-end justify-between gap-4 border-b border-border/60 pb-6">
+    <div className="gate-page rise">
+      <header className="flex flex-wrap items-center justify-between gap-4">
         <div>
-          <h1 className="text-5xl md:text-6xl font-bold tracking-tight">
+          <h1 className="gate-page-title">
             {perspective === 'all' ? '需求甘特图（全量）' : '我的甘特图'}
           </h1>
         </div>
       </header>
 
-      <div className="mt-8 space-y-8">
+      <div className="gate-body gate-stack">
         <GanttFilters
           perspective={perspective}
           demandStatus={demandStatus}

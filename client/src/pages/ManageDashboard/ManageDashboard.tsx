@@ -1,4 +1,6 @@
 import dayjs from 'dayjs';
+import { useId } from 'react';
+import { TODO_STAGES, usePersonalTodos } from '@client/src/hooks/use-personal-todos';
 import {
   ArrowRight,
   BadgeCheck,
@@ -112,6 +114,36 @@ const buildKpiItems = (
   ];
 };
 
+/** 仅从接口已有的分月值生成走势。两个流程池没有历史快照，保留实时计数。 */
+const MonthlyLine = ({ points, field }: {
+  points: AnalyticsMonthlyPoint[];
+  field: 'created' | 'closed';
+}) => {
+  const id = useId();
+  if (points.length < 2) return null;
+  const peak = Math.max(1, ...points.map(point => point[field]));
+  const coords = points.map((point, index) =>
+    [3 + index * 94 / (points.length - 1), 31 - 26 * point[field] / peak],
+  );
+  const line = coords.map(pair => pair.join(',')).join(' ');
+  const label = field === 'closed' ? '完结' : '新增';
+  return (
+    <svg viewBox="0 0 100 36" className="gate-metric-trend text-primary" role="img"
+      aria-label={`近 90 天按月${label}`}>
+      <title>{points.map(p => `${p.month} ${label} ${p[field]}`).join(' · ')}</title>
+      <defs>
+        <linearGradient id={id} x2="0" y2="1">
+          <stop stopColor="currentColor" stopOpacity=".2" />
+          <stop offset="1" stopColor="currentColor" stopOpacity="0" />
+        </linearGradient>
+      </defs>
+      <polygon points={`3,36 ${line} 97,36`} fill={`url(#${id})`} />
+      <polyline points={line} fill="none" stroke="currentColor" strokeOpacity=".75" strokeWidth="1.8" strokeLinejoin="round" />
+      <circle cx="97" cy={coords[coords.length - 1][1]} r="2.5" fill="currentColor" />
+    </svg>
+  );
+};
+
 const KpiCards = ({
   result,
   pools,
@@ -126,14 +158,15 @@ const KpiCards = ({
   const items: KpiItem[] = buildKpiItems(result, pools, focusEvaluating);
 
   return (
-    <section className="space-y-4">
-      <div>
+    <section className="space-y-3">
+      <div className="flex items-center justify-between">
         <h2 className="text-lg font-semibold leading-6">全局指标</h2>
+        <Link to="/manage/analytics" className="text-[13px] font-medium text-violet hover:underline">数据分析</Link>
       </div>
-      <div data-ai-section-type="card-stat" className="grid grid-cols-2 gap-6 xl:grid-cols-4">
+      <div data-ai-section-type="card-stat" className="gate-metrics">
         {items.map((item) =>
           isLoading ? (
-            <Card key={item.key} className="bg-card p-5">
+            <Card key={item.key} className="gate-metric bg-card">
               <div className="space-y-2.5">
                 <Skeleton className="h-4 w-20" />
                 <Skeleton className="h-9 w-16" />
@@ -147,7 +180,7 @@ const KpiCards = ({
               aria-label={`查看${item.label}明细列表`}
               className="block rounded-lg focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-violet"
             >
-              <Card className="h-full bg-card p-5">
+              <Card className="gate-metric h-full bg-card">
                 <div className="flex items-start justify-between gap-3">
                   <p className="text-[13px] leading-4 text-muted-foreground">
                     {item.label}
@@ -156,9 +189,12 @@ const KpiCards = ({
                     <item.icon className="size-5" aria-hidden="true" />
                   </span>
                 </div>
-                <p className="mt-2 text-3xl font-bold leading-9 tnum text-foreground">
-                  {item.value}
-                </p>
+                <div className="mt-2 flex items-center justify-between gap-1">
+                  <p className="gate-metric-value tnum text-foreground">{item.value}</p>
+                  {(item.key === 'totalDemands' || item.key === 'monthClosed') && (
+                    <MonthlyLine points={result?.monthlyTrend ?? []} field={item.key === 'totalDemands' ? 'created' : 'closed'} />
+                  )}
+                </div>
                 <p className="mt-1.5 text-[12px] leading-4 text-muted-foreground">
                   {item.hint}
                 </p>
@@ -193,24 +229,22 @@ const FocusRow = ({
   const hasContact: boolean = Boolean(item.onHoldContactId);
 
   return (
-    <li className="rounded-sm px-3 py-2.5 transition-colors hover:bg-muted">
+    <li className="px-4 py-3 transition-colors hover:bg-muted sm:px-5">
       <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
         <span className="tnum shrink-0 text-[12px] text-muted-foreground">
           {item.demandNo}
         </span>
         <Link
           to={`/manage/demands/${item.demandId}`}
-          className="min-w-0 flex-1 truncate text-[13px] font-medium text-foreground transition-colors hover:text-violet hover:underline"
+          className="min-w-0 basis-full break-words text-sm font-medium text-foreground @min-[25rem]:flex-1 @min-[25rem]:truncate transition-colors hover:text-violet hover:underline"
         >
           {item.title}
         </Link>
         <StatusTag status={item.status} />
-        <span className="tnum text-[12px] text-muted-foreground">
-          {dayjs(item.createdAt).format('YYYY-MM-DD')}
-        </span>
       </div>
       <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-[12px] text-muted-foreground">
         <span className="truncate">{item.department}</span>
+        <time className="tnum ml-auto shrink-0" dateTime={item.createdAt}>{dayjs(item.createdAt).format('YYYY-MM-DD')}</time>
         {showHoldDetail ? (
           <>
             <span className="inline-flex min-w-0 items-center gap-1">
@@ -247,10 +281,10 @@ const FocusCard = ({
   const list: CommitteeFocusItem[] = items ?? [];
 
   return (
-    <Card className="flex h-full flex-col">
-      <CardHeader className="flex-row items-start justify-between space-y-0 p-6 pb-4">
-        <div className="flex items-start gap-3">
-          <span className="flex size-10 shrink-0 items-center justify-center rounded-sm bg-primary/10 text-violet">
+    <Card className="@container flex h-full flex-col overflow-hidden">
+      <CardHeader className="flex-row flex-wrap items-center justify-between gap-2 space-y-0 border-b border-border/80 px-4 py-3.5 sm:px-5">
+        <div className="flex items-center gap-2">
+          <span className="flex size-7 shrink-0 items-center justify-center text-violet">
             <Icon className="size-5" aria-hidden="true" />
           </span>
           <div>
@@ -259,8 +293,8 @@ const FocusCard = ({
         </div>
         <div className="flex shrink-0 items-center gap-3">
           {list.length > 0 ? (
-            <span className="tnum text-[12px] text-muted-foreground">
-              共 {list.length} 项
+            <span className="tnum rounded-sm bg-primary/10 px-2 py-0.5 text-xs text-violet">
+              {list.length} 项
             </span>
           ) : null}
           <Link
@@ -272,7 +306,7 @@ const FocusCard = ({
           </Link>
         </div>
       </CardHeader>
-      <CardContent className="flex-1 p-6 pt-0">
+      <CardContent className="flex-1 p-0">
         {isLoading ? (
           <div className="space-y-2">
             {[0, 1, 2, 3].map((index) => (
@@ -287,7 +321,7 @@ const FocusCard = ({
             ))}
           </div>
         ) : list.length === 0 ? (
-          <Empty className="rounded-lg border border-dashed border-border/60 py-6">
+          <Empty className="border-none px-4 py-6">
             <EmptyHeader>
               <EmptyMedia variant="icon">
                 <Icon className="size-5" aria-hidden="true" />
@@ -297,7 +331,7 @@ const FocusCard = ({
             </EmptyHeader>
           </Empty>
         ) : (
-          <ul className="space-y-1">
+          <ul className="gate-focus-list">
             {list.map((item) => (
               <FocusRow
                 key={item.demandId}
@@ -323,12 +357,13 @@ const ManageDashboard = () => {
   });
   const focus = useCommitteeFocus();
   const dashboard = useDashboard();
+  const todos = usePersonalTodos();
 
   return (
-    <div className="mx-auto w-full max-w-[1300px] px-6 py-10 rise">
-      <header className="flex flex-wrap items-end justify-between gap-4 border-b border-border/60 pb-6">
+    <div className="gate-page rise">
+      <header className="flex flex-wrap items-center justify-between gap-4">
         <div>
-          <h1 className="text-5xl md:text-6xl font-bold tracking-tight">
+          <h1 className="gate-page-title">
             管理概览
           </h1>
           <div className="mt-2 text-[13px] leading-5 text-muted-foreground">
@@ -349,14 +384,16 @@ const ManageDashboard = () => {
                     </Link>
                   </span>
                 ) : null}
-                <span className="tnum"> · {formatCnDate(dayjs())}</span>
               </>
             )}
           </div>
         </div>
+        <time className="tnum text-[13px] text-muted-foreground" dateTime={today.format('YYYY-MM-DD')}>
+          {formatCnDate(today)}
+        </time>
       </header>
 
-      <div className="mt-8 space-y-8">
+      <div className="gate-body gate-stack">
         {analytics.isError || focus.isError || pools.isError ? (
           <Alert variant="destructive">
             <TriangleAlert aria-hidden="true" />
@@ -391,11 +428,11 @@ const ManageDashboard = () => {
           isLoading={analytics.isLoading || pools.isLoading}
         />
 
-        <section className="space-y-4">
+        <section className="space-y-3">
           <div>
             <h2 className="text-lg font-semibold leading-6">例会焦点</h2>
           </div>
-          <div className="grid gap-6 lg:grid-cols-2">
+          <div className="gate-focus">
             <FocusCard
               title="IT 评估中"
               icon={ClipboardCheck}
@@ -419,43 +456,27 @@ const ManageDashboard = () => {
           </div>
         </section>
 
-        <section className="space-y-4">
+        <section className="space-y-3">
           <div>
             <h2 className="text-lg font-semibold leading-6">我的待办</h2>
           </div>
-          <Link
-            to="/approvals"
-            className="block rounded-lg focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-violet"
-          >
-            <Card className="bg-card p-5 md:p-6">
-              {dashboard.isLoading ? (
-                <div className="space-y-3">
-                  <Skeleton className="h-4 w-24" />
-                  <Skeleton className="h-9 w-16" />
-                </div>
-              ) : (
-                <div className="flex flex-wrap items-center justify-between gap-4">
-                  <div className="flex items-start gap-3">
-                    <span className="flex size-10 shrink-0 items-center justify-center rounded-sm bg-primary/10 text-violet">
-                      <Inbox className="size-5" aria-hidden="true" />
-                    </span>
-                    <div>
-                      <p className="text-[13px] font-medium">待我审批</p>
-                    </div>
-                  </div>
-                  <div className="flex items-center gap-3">
-                    <p className="text-3xl font-bold leading-9 tnum text-foreground">
-                      {dashboard.data ? dashboard.data.stats.pendingMyApprovalCount : '—'}
-                    </p>
-                    <BadgeCheck
-                      className="size-5 text-muted-foreground"
-                      aria-hidden="true"
-                    />
-                  </div>
-                </div>
-              )}
-            </Card>
-          </Link>
+          <Card className="gate-todos">
+            {TODO_STAGES.map((stage, index) => {
+              const count = index === 0 ? dashboard.data?.stats.pendingMyApprovalCount
+                : todos.data?.filter(item => item.stage === stage).length;
+              return (
+                <Link key={stage} to={index === 0 ? '/approvals' : '/todos?stage=' + encodeURIComponent(stage)}>
+                  {index === 0 && <Inbox className="size-5 shrink-0 text-violet" aria-hidden="true" />}
+                  <span>{['待我审批', '待我评估', '待我执行', '待我验收'][index]}</span>
+                  <strong className="tnum">{count ?? '—'}</strong>
+                  {index === 3 && <BadgeCheck className="size-5 shrink-0 text-muted-foreground" aria-hidden="true" />}
+                </Link>
+              );
+            })}
+          </Card>
+          {todos.isError && (
+            <button className="text-sm text-violet" onClick={() => void todos.refetch()}>待办加载失败，点击重试</button>
+          )}
         </section>
       </div>
     </div>

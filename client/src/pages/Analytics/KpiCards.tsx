@@ -79,7 +79,7 @@ const KpiCards = ({ kpi, isLoading }: KpiCardsProps) => {
 
   return (
     <div className="space-y-4">
-      <Card className="@container min-w-0 overflow-hidden border-border/60 p-5 hover:translate-y-0 sm:p-6">
+      <Card className="@container min-w-0 overflow-hidden border-border/80 p-4 sm:p-5">
         <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
           <h2 className="flex items-center gap-2 text-lg font-semibold">
             <Clock3 className="size-5 text-violet" aria-hidden="true" />
@@ -90,29 +90,29 @@ const KpiCards = ({ kpi, isLoading }: KpiCardsProps) => {
               `${kpi.headcount} 人 × ${kpi.workdays} 个工作日 × ${WORK_HOURS_PER_DAY} 小时 = ${capacity} 小时`}
           </p>
         </div>
-        <div className="mt-5 grid grid-cols-2 items-start gap-x-3 gap-y-5 @min-[30rem]:grid-cols-[1.15fr_1fr_1fr_1fr]">
-          <div>
-            <p className="text-sm font-medium">{over ? '超出工时' : '剩余工时'}</p>
-            <p className={`mt-1 flex flex-wrap items-baseline gap-x-1 break-words text-2xl font-bold tnum @min-[40rem]:text-3xl ${over ? 'text-destructive' : 'text-violet'}`}>
-              {spareWorkload === null ? '—' : Math.abs(spareWorkload)}
-              <span className="whitespace-nowrap text-xs font-normal text-muted-foreground">小时</span>
-            </p>
-          </div>
+        <div className="mt-5 grid grid-cols-2 items-start gap-x-3 gap-y-5 @min-[33rem]:grid-cols-4">
           {blocks.map(block => (
-            <div key={block.key} className="min-w-0 @min-[30rem]:border-l @min-[30rem]:border-border @min-[30rem]:pl-3 @min-[40rem]:pl-5">
+            <div key={block.key} className="min-w-0">
               <p className="flex items-center gap-2 text-[13px] text-muted-foreground">
                 <span className={`size-2 shrink-0 rounded-full ${block.color}`} aria-hidden="true" />
                 {block.label}
               </p>
-              <p className="mt-1 flex flex-wrap items-baseline gap-x-1 break-words text-xl font-semibold tnum @min-[40rem]:text-2xl">
+              <p className="mt-1 flex flex-wrap items-baseline gap-x-1 break-words text-xl font-semibold tnum @min-[40rem]:text-[26px]">
                 {block.value ?? '—'}
                 <span className="whitespace-nowrap text-xs font-normal text-muted-foreground">小时</span>
               </p>
             </div>
           ))}
+          <div className="min-w-0">
+            <p className="text-[13px] font-medium">{over ? '超出工时' : '剩余工时'}</p>
+            <p className={`mt-1 flex flex-wrap items-baseline gap-x-1 break-words text-xl font-semibold tnum @min-[40rem]:text-[26px] ${over ? 'text-destructive' : 'text-violet'}`}>
+              {spareWorkload === null ? '—' : Math.abs(spareWorkload)}
+              <span className="whitespace-nowrap text-xs font-normal text-muted-foreground">小时</span>
+            </p>
+          </div>
         </div>
         {capacity !== null && (
-          <div className="mt-5 flex h-2 overflow-hidden rounded-full bg-muted" aria-hidden="true">
+          <div className="mt-5 flex h-2.5 overflow-hidden rounded-full bg-secondary" aria-hidden="true">
             <div className="bg-primary" style={{ width: `${actual / denominator * 100}%` }} />
             <div className="bg-primary/40" style={{ width: `${reserved / denominator * 100}%` }} />
           </div>
@@ -121,6 +121,11 @@ const KpiCards = ({ kpi, isLoading }: KpiCardsProps) => {
           <span className="tnum">本期预期 {kpi.estimatedWorkloadTotal} 小时 · 实际与计划合计 {occupied} 小时</span>
           {percent !== null && <span className={over ? 'font-semibold text-destructive' : 'tnum'}>占用率 {percent}%</span>}
         </div>
+        {over && (
+          <p className="mt-2 text-xs font-medium text-destructive">
+            已超出本期可用工时 {Math.abs(spareWorkload)} 小时
+          </p>
+        )}
         {kpi.unreportedCount > 0 && (
           <p className="mt-2 text-xs text-destructive">{kpi.unreportedCount} 个已完成任务缺少实报，暂按预期占用。</p>
         )}
@@ -133,9 +138,9 @@ const KpiCards = ({ kpi, isLoading }: KpiCardsProps) => {
           </div>
         </details>
       </Card>
-      <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5" data-ai-section-type="card-stat">
+      <div className="gate-kpi-strip grid overflow-hidden rounded-lg border border-border/80 bg-card shadow-sm" data-ai-section-type="card-stat">
         {items.map(item => (
-          <Card key={item.key} className="min-w-0 p-4 last:col-span-2 sm:last:col-span-1">
+          <div key={item.key} className="min-w-0 px-3 py-1 sm:px-4">
             <div className="flex items-center justify-between gap-1 text-[13px] text-muted-foreground">
               {item.label}
               <item.icon className="size-4 shrink-0 text-violet" aria-hidden="true" />
@@ -144,7 +149,7 @@ const KpiCards = ({ kpi, isLoading }: KpiCardsProps) => {
               <span className="text-xl font-semibold tnum">{item.value}</span>
               {item.footnote && <span className="text-xs text-muted-foreground">{item.footnote}</span>}
             </div>
-          </Card>
+          </div>
         ))}
       </div>
     </div>

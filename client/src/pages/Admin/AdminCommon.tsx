@@ -25,7 +25,7 @@ export const SectionCard = ({
   children,
 }: SectionCardProps) => (
   <Card className="overflow-hidden p-0">
-    <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border bg-secondary/60 px-5 py-4">
+    <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border/80 bg-card px-5 py-4">
       <div className="min-w-0">
         <h3 className="text-lg font-semibold">{title}</h3>
         {description ? (

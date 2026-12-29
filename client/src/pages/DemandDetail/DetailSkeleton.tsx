@@ -3,7 +3,7 @@ import { Skeleton } from '@/components/ui/skeleton';
 /** 详情页首屏骨架：按最终两列布局占位 */
 export const DetailSkeleton = () => {
   return (
-    <div className="mx-auto w-full max-w-[1300px] space-y-8 px-6 py-10">
+    <div className="gate-page gate-stack">
       <div className="space-y-3 border-b border-border/60 pb-6">
         <Skeleton className="h-4 w-28 bg-secondary/60" />
         <Skeleton className="h-10 w-2/3 bg-secondary/60" />

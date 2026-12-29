@@ -60,7 +60,7 @@ const StatCards = ({ stats, isLoading }: StatCardsProps) => {
   return (
     <div
       data-ai-section-type="card-stat"
-      className="grid gap-6 md:grid-cols-2 xl:grid-cols-4"
+      className="gate-metrics"
     >
       {CARDS.map((item) => {
         const rawValue = stats ? stats[item.key] : null;
@@ -74,7 +74,7 @@ const StatCards = ({ stats, isLoading }: StatCardsProps) => {
             to={item.to}
             className="rounded-lg focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-violet"
           >
-            <Card className="h-full bg-card p-5">
+            <Card className="gate-metric h-full bg-card">
               {isLoading ? (
                 <div className="space-y-2.5">
                   <Skeleton className="h-4 w-24" />
@@ -92,7 +92,7 @@ const StatCards = ({ stats, isLoading }: StatCardsProps) => {
                   </div>
                   <p
                     className={cn(
-                      'mt-2 text-3xl font-bold leading-9 tnum',
+                      'gate-metric-value mt-2 tnum',
                       highlight ? 'text-destructive' : 'text-foreground',
                     )}
                   >

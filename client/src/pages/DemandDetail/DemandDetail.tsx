@@ -27,7 +27,7 @@ const DetailErrorState = () => {
   const navigate = useNavigate();
 
   return (
-    <div className="mx-auto w-full max-w-[1300px] px-6 py-10 rise">
+    <div className="gate-page rise">
       <Card className="bg-card">
         <Empty className="py-16">
           <EmptyHeader>
@@ -86,7 +86,7 @@ const DemandDetail = () => {
         data.evaluatedById === currentUserId));
 
   return (
-    <div className="mx-auto w-full max-w-[1300px] space-y-8 px-6 py-10 rise">
+    <div className="gate-page gate-stack rise">
       <DetailHeader demand={data} isManageZone={isManageZone} />
 
       <QueueBanner demand={data} />

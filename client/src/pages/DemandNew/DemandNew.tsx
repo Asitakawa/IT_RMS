@@ -65,10 +65,10 @@ const DemandNew: React.FC = () => {
   }, [hasUnsavedChanges, handleBeforeUnload]);
 
   return (
-    <div className="mx-auto w-full max-w-[1300px] px-6 py-10 rise">
-      <header className="flex flex-wrap items-end justify-between gap-4 border-b border-border/60 pb-6">
+    <div className="gate-page rise">
+      <header className="flex flex-wrap items-center justify-between gap-4">
         <div>
-          <h1 className="text-5xl font-bold tracking-tight md:text-6xl">
+          <h1 className="gate-page-title">
             提交需求
           </h1>
         </div>
@@ -135,7 +135,7 @@ const DemandNew: React.FC = () => {
         </div>
       ) : null}
 
-      <div className="mt-8">
+      <div className="gate-body">
         <Card>
           <CardContent className="p-6">
             <DemandForm
