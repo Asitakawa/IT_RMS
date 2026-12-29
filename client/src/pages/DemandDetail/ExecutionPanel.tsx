@@ -198,14 +198,12 @@ const ExecutionTaskItem = ({
             {formatDateRange(execution.planStart, execution.planEnd)}
           </span>
         </div>
-        <div className="flex items-center gap-1.5">
-          <span className="text-[12px] text-muted-foreground">预计工作日</span>
-          <span className="tnum text-[13px]">
-            {execution.estimatedWorkdays
-              ? `${execution.estimatedWorkdays} 天`
-              : '—'}
-          </span>
-        </div>
+        {typeof execution.estimatedWorkdays === 'number' && (
+          <div className="flex items-center gap-1.5">
+            <span className="text-[12px] text-muted-foreground">任务预计工作日</span>
+            <span className="tnum text-[13px]">{execution.estimatedWorkdays} 天</span>
+          </div>
+        )}
         {typeof execution.actualWorkdays === 'number' ? (
           <div className="flex items-center gap-1.5">
             <span className="text-[12px] text-muted-foreground">实际工时</span>

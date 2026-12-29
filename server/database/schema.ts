@@ -117,6 +117,52 @@ export const fileAttachmentArray = customType<{
   },
 });
 
+export const assetRequests = pgTable("asset_requests", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  requestKey: uuid("request_key").notNull(),
+  applicant: userProfile("applicant").notNull(),
+  handler: userProfile("handler"),
+  status: varchar("status", { length: 24 }).notNull(),
+  version: integer("version").notNull().default(1),
+  form: jsonb("form").notNull(),
+  workflow: jsonb("workflow").notNull(),
+  participants: jsonb("participants").notNull(),
+  copied: jsonb("copied").notNull(),
+  // System field: Creation time (auto-filled, do not modify)
+  createdAt: customTimestamptz("_created_at", { precision: 3 }).notNull().default(sql`CURRENT_TIMESTAMP`),
+  // System field: Creator (auto-filled, do not modify)
+  createdBy: userProfile("_created_by").default(sql`CASE
+    WHEN (current_setting('app.user_id'::text, true) = ''::text) THEN NULL`),
+  // System field: Update time (auto-filled, do not modify)
+  updatedAt: customTimestamptz("_updated_at", { precision: 3 }).notNull().default(sql`CURRENT_TIMESTAMP`),
+  // System field: Updater (auto-filled, do not modify)
+  updatedBy: userProfile("_updated_by").default(sql`CASE
+    WHEN (current_setting('app.user_id'::text, true) = ''::text) THEN NULL`),
+}, (table) => [
+  // Complex index: CREATE UNIQUE INDEX asset_request_once ON asset_requests USING btree (((applicant).user_id), request_key),
+  // Complex index: CREATE INDEX asset_pending ON asset_requests USING btree (((handler).user_id), status),
+  index("asset_recent").on(table.updatedAt),
+]);
+
+export const assetRoutes = pgTable("asset_routes", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  routeKey: varchar("route_key", { length: 24 }).notNull().unique(),
+  version: integer("version").notNull().default(1),
+  settings: jsonb("settings").notNull(),
+  // System field: Creation time (auto-filled, do not modify)
+  createdAt: customTimestamptz("_created_at", { precision: 3 }).notNull().default(sql`CURRENT_TIMESTAMP`),
+  // System field: Creator (auto-filled, do not modify)
+  createdBy: userProfile("_created_by").default(sql`CASE
+    WHEN (current_setting('app.user_id'::text, true) = ''::text) THEN NULL`),
+  // System field: Update time (auto-filled, do not modify)
+  updatedAt: customTimestamptz("_updated_at", { precision: 3 }).notNull().default(sql`CURRENT_TIMESTAMP`),
+  // System field: Updater (auto-filled, do not modify)
+  updatedBy: userProfile("_updated_by").default(sql`CASE
+    WHEN (current_setting('app.user_id'::text, true) = ''::text) THEN NULL`),
+}, (table) => [
+  uniqueIndex("asset_routes_route_key_key").on(table.routeKey),
+]);
+
 export const dailyDigestConfig = pgTable("daily_digest_config", {
   id: uuid("id").primaryKey().defaultRandom(),
   singleton: boolean("singleton").notNull().unique().default(true),
@@ -162,7 +208,7 @@ export const demandRecycleBin = pgTable("demand_recycle_bin", {
   id: uuid("id").primaryKey().defaultRandom(),
   demandNo: varchar("demand_no", { length: 50 }).notNull(),
   title: varchar("title", { length: 200 }).notNull(),
-  description: text("description").notNull(),
+  description: text("description").notNull().default(''),
   categoryId: uuid("category_id"),
   priority: varchar("priority", { length: 20 }).notNull().default('medium'),
   expectedDate: date("expected_date"),
@@ -170,7 +216,7 @@ export const demandRecycleBin = pgTable("demand_recycle_bin", {
    * @type { name: string, url: string, size: number }[]
    */
   attachments: jsonb("attachments"),
-  department: varchar("department", { length: 100 }).notNull(),
+  department: varchar("department", { length: 100 }).notNull().default(''),
   submitter: userProfile("submitter").notNull(),
   status: varchar("status", { length: 30 }).notNull().default('pending_approval'),
   evaluationConclusion: text("evaluation_conclusion"),
@@ -340,6 +386,7 @@ export const approvalFlows = pgTable("approval_flows", {
   categoryId: uuid("category_id"),
   priority: varchar("priority", { length: 20 }),
   enabled: boolean("enabled").notNull().default(true),
+  completionCcUsers: userProfileArray("completion_cc_users").notNull().default(sql`'{}'::user_profile[]`),
   // System field: Creation time (auto-filled, do not modify)
   createdAt: customTimestamptz("_created_at", { precision: 3 }).notNull().default(sql`CURRENT_TIMESTAMP`),
   // System field: Creator (auto-filled, do not modify)
@@ -538,7 +585,7 @@ export const demands = pgTable("demands", {
   id: uuid("id").primaryKey().defaultRandom(),
   demandNo: varchar("demand_no", { length: 50 }).notNull().unique(),
   title: varchar("title", { length: 200 }).notNull(),
-  description: text("description").notNull(),
+  description: text("description").notNull().default(''),
   categoryId: uuid("category_id"),
   priority: varchar("priority", { length: 20 }).notNull().default('medium'),
   expectedDate: date("expected_date"),
@@ -546,7 +593,7 @@ export const demands = pgTable("demands", {
    * @type { name: string, url: string, size: number }[]
    */
   attachments: jsonb("attachments"),
-  department: varchar("department", { length: 100 }).notNull(),
+  department: varchar("department", { length: 100 }).notNull().default(''),
   submitter: userProfile("submitter").notNull(),
   status: varchar("status", { length: 30 }).notNull().default('pending_approval'),
   evaluationConclusion: text("evaluation_conclusion"),
@@ -609,7 +656,7 @@ export const demandCategories = pgTable("demand_categories", {
   index("idx_demand_categories_parent").on(table.parentId),
   foreignKey({
     columns: [table.parentId],
-    foreignColumns: [demandCategories.id],
+    foreignColumns: [table.id],
     name: "demand_categories_parent_id_fkey",
   }),
 ]);
@@ -618,6 +665,8 @@ export const demandCategories = pgTable("demand_categories", {
 export const approvalFlowsTable = approvalFlows;
 export const approvalNodesTable = approvalNodes;
 export const approvalTasksTable = approvalTasks;
+export const assetRequestsTable = assetRequests;
+export const assetRoutesTable = assetRoutes;
 export const dailyDigestConfigTable = dailyDigestConfig;
 export const demandCategoriesTable = demandCategories;
 export const demandCommentsTable = demandComments;

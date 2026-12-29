@@ -6,6 +6,7 @@ import {
   IsBoolean,
   IsIn,
   IsInt,
+  IsISO8601,
   IsNotEmpty,
   IsOptional,
   IsString,
@@ -48,6 +49,7 @@ import type {
   ResubmitRequest,
   SaveClosureMaterialsRequest,
   UpdateDemandRequest,
+  UpdateDemandPlanRequest,
 } from '@shared/api.interface';
 
 const DATE_ONLY = /^\d{4}-\d{2}-\d{2}$/;
@@ -133,6 +135,20 @@ export class UpdateDemandDto implements UpdateDemandRequest {
   /** 归属部门 id：须存在于部门树，大类下有启用小类时必须选到小类 */
   @IsUUID()
   departmentId!: string;
+}
+
+export class UpdateDemandPlanDto implements UpdateDemandPlanRequest {
+  @IsInt()
+  @Min(1)
+  @Max(999)
+  estimatedWorkload!: number;
+
+  @Matches(DATE_ONLY)
+  @IsISO8601({ strict: true })
+  plannedLaunchDate!: string;
+
+  @IsISO8601({ strict: true, strictSeparator: true })
+  expectedUpdatedAt!: string;
 }
 
 /** 驳回后重新提交：部门只读，不再传 departmentId */

@@ -9,6 +9,7 @@ import type {
 } from '@shared/api.interface';
 import { ExecutionSection } from './ExecutionPanel';
 import { DetailCard } from './DetailCard';
+import { AdjustPlanDialog } from './AdjustPlanDialog';
 import { ResubmitDialog } from './ResubmitDialog';
 import { CancelDemandDialog } from './CancelDemandDialog';
 import { EvaluateCard } from './EvaluateCard';
@@ -119,6 +120,14 @@ export const ActionPanel = ({
   /** 排队中需求：管理员可优先放行（跳过排队直接进入 IT 评估） */
   const showPriorityRelease: boolean =
     !isArchived && isManager && demand.status === 'queued';
+  const showAdjustPlan =
+    !isArchived &&
+    demand.status === 'in_progress' &&
+    demand.executions.some(
+      (task) =>
+        (task.status === 'pending' || task.status === 'in_progress') &&
+        (isManager || (Boolean(currentUserId) && task.assigneeId === currentUserId)),
+    );
   /** 当前用户是当前审批节点的审批人（审批任务按串行流转，只允许处理最小 nodeOrder 的 pending 节点） */
   const currentApprovalTask = useMemo(() => {
     const pendingTasks: ApprovalTaskItem[] = demand.approvalTasks
@@ -153,7 +162,7 @@ export const ActionPanel = ({
     });
   };
   const hasButtons: boolean =
-    showResubmit || showAssignApprover || showApproveAction || showPriorityRelease;
+    showResubmit || showAssignApprover || showApproveAction || showPriorityRelease || showAdjustPlan;
   const hasAction: boolean = hasButtons || showEvaluate || showAccept || showRating;
 
   return (
@@ -203,6 +212,7 @@ export const ActionPanel = ({
                 </div>
               ) : null}
               {showPriorityRelease ? <PriorityReleaseDialog demand={demand} /> : null}
+              {showAdjustPlan ? <AdjustPlanDialog key={demand.id} demand={demand} /> : null}
               {showAssignApprover ? (
                 <Button
                   className="w-full"

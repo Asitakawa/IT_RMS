@@ -20,7 +20,7 @@ const COLUMNS: TableColumnsType<AnalyticsAssigneeStat> = [
     title: '姓名',
     dataIndex: 'assigneeId',
     key: 'assigneeId',
-    width: 180,
+    width: 136,
     fixed: 'left',
     render: (assigneeId: string) => (
       <UserDisplay value={[assigneeId]} size="small" />
@@ -79,12 +79,17 @@ const COLUMNS: TableColumnsType<AnalyticsAssigneeStat> = [
     key: 'actualWorkload',
     width: 110,
     align: 'right',
-    render: (actualWorkload: number) =>
-      actualWorkload > 0 ? (
-        <span className="tnum text-[13px]">{`${actualWorkload} 小时`}</span>
-      ) : (
-        <span className="text-[13px] text-muted-foreground">—</span>
-      ),
+    render: (actualWorkload: number) => (
+      <span className="tnum text-[13px]">{actualWorkload} 小时</span>
+    ),
+  },
+  {
+    title: '计划占用',
+    dataIndex: 'reservedWorkload',
+    key: 'reservedWorkload',
+    width: 110,
+    align: 'right',
+    render: (value: number) => <span className="tnum text-[13px] text-violet">{value} 小时</span>,
   },
   {
     title: '完成率',
@@ -123,21 +128,49 @@ interface AssigneeTableProps {
 /** 执行人量化明细表 */
 const AssigneeTable = ({ stats, isLoading }: AssigneeTableProps) => {
   return (
-    <Card className="min-w-0 p-5 md:p-6">
+    <Card className="@container min-w-0 p-4 hover:translate-y-0 md:p-6">
       <div className="flex flex-wrap items-baseline justify-between gap-2">
         <h2 className="text-lg font-semibold">执行人量化明细</h2>
         <p className="text-[12px] leading-4 text-muted-foreground">
-          完成率 = 已完成 / 任务总数；预期工时为任务所属需求的预期合计；实际工时与平均执行工时为任务填报小时数
+          任务按计划或实际执行区间统计，工时按本期分摊。平均执行工时取已完成任务的完整实报。
         </p>
       </div>
-      <div className="mt-4 overflow-hidden">
+      <div className="mt-4 grid gap-3 @min-[40rem]:grid-cols-2 @min-[62rem]:hidden">
+        {stats.length === 0 && <p className="py-4 text-sm text-muted-foreground">暂无执行任务数据</p>}
+        {stats.map(row => (
+          <section key={row.assigneeId} className="min-w-0 rounded-md border border-border/70 p-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <UserDisplay value={[row.assigneeId]} size="small" />
+              <span className="text-xs text-violet tnum">完成率 {row.doneRate.toFixed(1)}%</span>
+            </div>
+            <dl className="mt-3 grid grid-cols-2 gap-y-3 text-xs @min-[25rem]:grid-cols-4">
+              {[
+                ['任务总数', row.total],
+                ['待开始', row.pending],
+                ['进行中', row.inProgress],
+                ['已完成', row.done],
+                ['预期工时', `${row.estimatedWorkload} 小时`],
+                ['实际工时', `${row.actualWorkload} 小时`],
+                ['计划占用', `${row.reservedWorkload} 小时`],
+                ['平均执行工时', row.avgWorkHours === null ? '—' : `${row.avgWorkHours.toFixed(1)} 小时`],
+              ].map(([title, value]) => (
+                <div key={title}>
+                  <dt className="text-muted-foreground">{title}</dt>
+                  <dd className="mt-1 text-sm font-medium tnum">{value}</dd>
+                </div>
+              ))}
+            </dl>
+          </section>
+        ))}
+      </div>
+      <div className="mt-4 hidden overflow-hidden @min-[62rem]:block">
         <Table<AnalyticsAssigneeStat>
           columns={COLUMNS}
           dataSource={stats}
           rowKey="assigneeId"
           loading={isLoading}
           pagination={false}
-          scroll={{ x: 1120, y: 480 }}
+          scroll={{ x: 1140, y: 480 }}
           locale={{
             emptyText: (
               <span className="text-[13px] text-muted-foreground">

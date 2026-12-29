@@ -10,5 +10,9 @@ export function useAnalyticsDashboard(query: AnalyticsDashboardQuery) {
   return useQuery<AnalyticsDashboardResult>({
     queryKey: ['analytics-dashboard', query],
     queryFn: () => getAnalyticsDashboard(query),
+    refetchOnWindowFocus: 'always',
+    refetchOnMount: 'always',
+    refetchInterval: 60_000,
+    retry: 1,
   });
 }

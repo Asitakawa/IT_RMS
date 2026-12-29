@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router-dom';
 import dayjs from 'dayjs';
-import { ArrowLeft, Lock, TriangleAlert } from 'lucide-react';
+import { ArrowLeft, ChevronLeft, ChevronRight, Lock, RefreshCw, TriangleAlert } from 'lucide-react';
 import { useQuery } from '@tanstack/react-query';
 import { getViewerRole } from '@client/src/api/admin-config';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
@@ -43,6 +43,7 @@ import type {
 import { useAnalyticsDashboard } from '@client/src/hooks/use-analytics';
 import { extractApiErrorMessage } from '@client/src/utils/api-error';
 import KpiCards from './KpiCards';
+import DemandHours from './DemandHours';
 import ChartCard from './ChartCard';
 import AssigneeChart from './AssigneeChart';
 import DepartmentChart from './DepartmentChart';
@@ -116,9 +117,12 @@ const TableSkeleton = () => (
   </Card>
 );
 
-type RangePreset = '30d' | '90d' | 'ytd' | 'custom';
+const toggleStyle = 'h-8 px-2 text-[13px] data-[state=on]:bg-primary data-[state=on]:text-primary-foreground sm:px-3';
+
+type RangePreset = 'month' | '30d' | '90d' | 'ytd' | 'custom';
 
 const RANGE_OPTIONS: { value: RangePreset; label: string }[] = [
+  { value: 'month', label: '按月' },
   { value: '30d', label: '近30天' },
   { value: '90d', label: '近90天' },
   { value: 'ytd', label: '今年' },
@@ -126,43 +130,31 @@ const RANGE_OPTIONS: { value: RangePreset; label: string }[] = [
 ];
 
 const AnalyticsContent = () => {
-  const [range, setRange] = useState<RangePreset>('90d');
-  const [scope, setScope] = useState<AnalyticsScope>('mine');
-  const [customFrom, setCustomFrom] = useState('');
-  const [customTo, setCustomTo] = useState('');
-
-  const query = useMemo<AnalyticsDashboardQuery>(() => {
-    const today = dayjs();
-    const base: AnalyticsDashboardQuery = { scope };
-    if (range === '30d') {
-      return {
-        ...base,
-        from: today.subtract(29, 'day').format('YYYY-MM-DD'),
-        to: today.format('YYYY-MM-DD'),
-      };
-    }
-    if (range === 'ytd') {
-      return {
-        ...base,
-        from: today.startOf('year').format('YYYY-MM-DD'),
-        to: today.format('YYYY-MM-DD'),
-      };
-    }
-    if (range === 'custom') {
-      return {
-        ...base,
-        from: customFrom || undefined,
-        to: customTo || undefined,
-      };
-    }
-    return {
-      ...base,
-      from: today.subtract(89, 'day').format('YYYY-MM-DD'),
-      to: today.format('YYYY-MM-DD'),
-    };
-  }, [range, customFrom, customTo, scope]);
-
-  const { data, isLoading, isError, error, refetch } = useAnalyticsDashboard(query);
+  const [filters, setFilters] = useSearchParams();
+  const setFilter = (name: string, value: string) => {
+    const next = new URLSearchParams(filters);
+    if (value) next.set(name, value);
+    else next.delete(name);
+    setFilters(next, { replace: true });
+  };
+  const scope: AnalyticsScope = filters.get('scope') === 'mine' ? 'mine' : 'all';
+  const range = RANGE_OPTIONS.find(item => item.value === filters.get('range'))?.value ?? 'month';
+  const today = dayjs(new Date(Date.now() + 8 * 3600_000).toISOString().slice(0, 10));
+  const monthKey = filters.get('month') ?? '';
+  const month = /^\d{4}-(0[1-9]|1[0-2])$/.test(monthKey) ? dayjs(`${monthKey}-01`) : today;
+  const firstDay = month.startOf('month').format('YYYY-MM-DD');
+  const lastDay = month.endOf('month').format('YYYY-MM-DD');
+  const customFrom = filters.get('from') || firstDay;
+  const customTo = filters.get('to') || lastDay;
+  const query: AnalyticsDashboardQuery = { scope, from: firstDay, to: lastDay };
+  if (range === 'custom') {
+    query.from = customFrom;
+    query.to = customTo;
+  } else if (range !== 'month') {
+    query.from = (range === 'ytd' ? today.startOf('year') : today.subtract(range === '30d' ? 29 : 89, 'day')).format('YYYY-MM-DD');
+    query.to = today.format('YYYY-MM-DD');
+  }
+  const { data, isLoading, isError, error, refetch, isFetching } = useAnalyticsDashboard(query);
   const [palette] = useState<AnalyticsPalette>(() => getAnalyticsPalette());
 
   const assigneeStats: AnalyticsAssigneeStat[] = data?.assigneeStats ?? [];
@@ -207,66 +199,54 @@ const AnalyticsContent = () => {
   const assigneeHeight = Math.max(320, assigneeStats.length * 34 + 96);
 
   return (
-    <div className="mx-auto w-full max-w-[1300px] px-6 py-10 rise">
-      <header className="flex flex-wrap items-end justify-between gap-4 border-b border-border/60 pb-6">
-        <div>
-          <h1 className="text-5xl font-bold tracking-tight md:text-6xl">
-            数据分析
-          </h1>
+    <div className="mx-auto w-full min-w-0 max-w-[1300px] px-4 py-6 rise sm:px-6 sm:py-8">
+      <header className="space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <h1 className="text-3xl font-bold tracking-tight sm:text-4xl">数据分析</h1>
+          <div className="flex items-center gap-2">
+            <Button size="icon" variant="ghost" aria-label="刷新数据" disabled={isFetching} onClick={() => void refetch()}>
+              <RefreshCw className={isFetching ? 'size-4 animate-spin' : 'size-4'} aria-hidden="true" />
+            </Button>
+            <ToggleGroup type="single" className="border border-border bg-card p-0.5"
+              value={scope} onValueChange={value => { if (value) setFilter('scope', value); }} aria-label="数据范围">
+              {ANALYTICS_SCOPES.map(option => (
+                <ToggleGroupItem key={option} value={option} className={toggleStyle}>
+                  {ANALYTICS_SCOPE_LABELS[option]}
+                </ToggleGroupItem>
+              ))}
+            </ToggleGroup>
+          </div>
         </div>
-        <div className="flex flex-wrap items-center gap-2">
-          <ToggleGroup
-            type="single"
-            value={scope}
-            onValueChange={(value: string) => {
-              if (value) setScope(value as AnalyticsScope);
-            }}
-            aria-label="数据范围"
-          >
-            {ANALYTICS_SCOPES.map((option: AnalyticsScope) => (
-              <ToggleGroupItem
-                key={option}
-                value={option}
-                className="text-[13px]"
-              >
-                {ANALYTICS_SCOPE_LABELS[option]}
-              </ToggleGroupItem>
-            ))}
-          </ToggleGroup>
-          <ToggleGroup
-            type="single"
-            value={range}
-            onValueChange={(value: string) => {
-              if (value) setRange(value as RangePreset);
-            }}
-            aria-label="统计时间范围"
-          >
-            {RANGE_OPTIONS.map((option) => (
-              <ToggleGroupItem key={option.value} value={option.value} className="text-[13px]">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <ToggleGroup type="single" className="max-w-full flex-wrap border border-border bg-card p-0.5"
+            value={range} onValueChange={value => { if (value) setFilter('range', value); }} aria-label="统计时间范围">
+            {RANGE_OPTIONS.map(option => (
+              <ToggleGroupItem key={option.value} value={option.value} className={toggleStyle}>
                 {option.label}
               </ToggleGroupItem>
             ))}
           </ToggleGroup>
-          {range === 'custom' ? (
-            <>
-              <DateFilterButton
-                label="统计起始日"
-                value={customFrom}
-                placeholder="起始日期"
-                onChange={setCustomFrom}
-              />
-              <DateFilterButton
-                label="统计截止日"
-                value={customTo}
-                placeholder="截止日期"
-                onChange={setCustomTo}
-              />
-            </>
-          ) : null}
+          {range === 'month' ? (
+            <div className="flex items-center gap-1">
+              <Button variant="outline" size="icon" aria-label="上个月" onClick={() => setFilter('month', month.subtract(1, 'month').format('YYYY-MM'))}>
+                <ChevronLeft className="size-4" />
+              </Button>
+              <span className="min-w-28 text-center text-base font-semibold tnum">{month.format('YYYY 年 M 月')}</span>
+              <Button variant="outline" size="icon" aria-label="下个月" onClick={() => setFilter('month', month.add(1, 'month').format('YYYY-MM'))}>
+                <ChevronRight className="size-4" />
+              </Button>
+              {!month.isSame(today, 'month') && <Button variant="ghost" size="sm" onClick={() => setFilter('month', '')}>回本月</Button>}
+            </div>
+          ) : range === 'custom' ? (
+            <div className="flex flex-wrap gap-2">
+              <DateFilterButton label="统计起始日" value={customFrom} placeholder="起始日期" onChange={value => setFilter('from', value)} />
+              <DateFilterButton label="统计截止日" value={customTo} placeholder="截止日期" onChange={value => setFilter('to', value)} />
+            </div>
+          ) : <span className="text-sm text-muted-foreground tnum">{query.from} 至 {query.to}</span>}
         </div>
       </header>
 
-      <div className="mt-8 space-y-8">
+      <div className="mt-5 space-y-5">
         {isError ? (
           <Alert variant="destructive">
             <TriangleAlert aria-hidden="true" />
@@ -293,6 +273,10 @@ const AnalyticsContent = () => {
         ) : null}
 
         <KpiCards kpi={data?.kpi} isLoading={isLoading} />
+        {isLoading ? <TableSkeleton /> : data && (
+          <AssigneeTable stats={assigneeStats} isLoading={false} />
+        )}
+        {data && <DemandHours key={`${scope}-${query.from}-${query.to}`} rows={data.demandHours ?? []} />}
 
         {isLoading ? (
           <ChartsSkeleton />
@@ -358,12 +342,6 @@ const AnalyticsContent = () => {
               <CategoryChart stats={categoryStats} />
             </ChartCard>
           </div>
-        )}
-
-        {isLoading ? (
-          <TableSkeleton />
-        ) : (
-          <AssigneeTable stats={assigneeStats} isLoading={false} />
         )}
       </div>
     </div>

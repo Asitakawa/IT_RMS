@@ -146,6 +146,7 @@ import type {
   ResubmitDto,
   SaveClosureMaterialsDto,
   UpdateDemandDto,
+  UpdateDemandPlanDto,
 } from './demands.dto';
 import { RecycleBinQueryDto } from './demand-recycle-bin.dto';
 
@@ -933,6 +934,14 @@ export class DemandsService {  private readonly logger = new Logger(DemandsServi
       .orderBy(desc(demandComments.createdAt));
 
     const pendingTask = taskRows.find((task: TaskRow) => task.status === 'pending');
+    // 除当前执行人外，仅管理员与评估人可见计划工时，包括原评估快照及调整记录。
+    const canViewEstimate = isAdminRoles(viewer.roles) ||
+      row.evaluatedBy === viewer.userId ||
+      taskRows.some((task) => task.approverType === 'evaluation' &&
+        task.approverUser === viewer.userId && task.status === 'pending') ||
+      (!row.archived && row.status === 'in_progress' && executionRows.some((task) =>
+        task.assignee === viewer.userId && (task.status === 'pending' || task.status === 'in_progress'),
+      ));
     const approvalTaskItems: ApprovalTaskItem[] = taskRows.map((task: TaskRow) => ({
       id: task.id,
       demandId: task.demandId,
@@ -947,7 +956,7 @@ export class DemandsService {  private readonly logger = new Logger(DemandsServi
       evaluationConclusion: isEvaluationConclusion(task.evaluationConclusion)
         ? task.evaluationConclusion
         : null,
-      evaluationPayload: toPayloadRecord(task.evaluationPayload),
+      evaluationPayload: canViewEstimate ? toPayloadRecord(task.evaluationPayload) : null,
       signMode: task.signMode === 'all' ? 'all' : 'any',
     }));
 
@@ -986,7 +995,7 @@ export class DemandsService {  private readonly logger = new Logger(DemandsServi
         fromStatus: log.fromStatus === null ? null : toStatus(log.fromStatus),
         toStatus: log.toStatus === null ? null : toStatus(log.toStatus),
       operatorId: log.operator,
-      note: log.note,
+      note: log.action === 'plan_update' && !canViewEstimate ? null : log.note,
       createdAt: log.createdAt.toISOString(),
     }));
 
@@ -1032,7 +1041,7 @@ export class DemandsService {  private readonly logger = new Logger(DemandsServi
       evaluationFeedback: row.evaluationFeedback,
       plannedLaunchDate: row.plannedLaunchDate,
       executionMode: toExecutionModeOrNull(row.executionMode),
-      estimatedWorkload: row.estimatedWorkload,
+      estimatedWorkload: canViewEstimate ? row.estimatedWorkload : null,
       collaboratorIds: row.collaborators ?? [],
       onHoldReason: row.onHoldReason,
       onHoldContactId: row.onHoldContact,
@@ -2230,6 +2239,103 @@ export class DemandsService {  private readonly logger = new Logger(DemandsServi
     const summary = await this.loadSummaryById(id, viewer);
     if (!summary) throw new NotFoundException('需求不存在');
     return summary;
+  }
+
+  /** 仅修正执行计划。原始评估快照、实际工时、需求人期望日期和审批状态保持不变。 */
+  async updatePlan(
+    viewer: DemandViewer,
+    id: string,
+    dto: UpdateDemandPlanDto,
+  ): Promise<{ id: string }> {
+    const { estimatedWorkload, plannedLaunchDate, expectedUpdatedAt } = dto;
+    if (!Number.isInteger(estimatedWorkload) || estimatedWorkload < 1 || estimatedWorkload > 999) {
+      throw new BadRequestException('预期工时须为 1 至 999 的整数');
+    }
+    const launch = new Date(`${plannedLaunchDate}T00:00:00.000Z`);
+    if (!Number.isFinite(launch.getTime()) || launch.toISOString().slice(0, 10) !== plannedLaunchDate) {
+      throw new BadRequestException('请填写有效的计划上线日期');
+    }
+    try {
+      return await this.db.transaction(async (tx) => {
+        // 进度提交先写执行任务再改需求，这里用 NOWAIT 避免相反加锁顺序导致死锁。
+        const [current] = await tx.select({
+          status: demands.status,
+          archived: demands.archived,
+          updatedAt: demands.updatedAt,
+          estimatedWorkload: demands.estimatedWorkload,
+          plannedLaunchDate: demands.plannedLaunchDate,
+        }).from(demands).where(eq(demands.id, id)).for('update', { noWait: true });
+        if (!current) throw new NotFoundException('需求不存在');
+        const pending = and(
+          eq(demandExecutions.demandId, id),
+          inArray(demandExecutions.status, ['pending', 'in_progress']),
+        );
+        const tasks = await tx.select({
+          id: demandExecutions.id,
+          assignee: demandExecutions.assignee,
+          planStart: demandExecutions.planStart,
+          planEnd: demandExecutions.planEnd,
+        }).from(demandExecutions).where(pending).for('update', { noWait: true });
+        if (!isAdminRoles(viewer.roles) && !tasks.some(task => task.assignee === viewer.userId)) {
+          throw new ForbiddenException('仅管理员和当前未完成任务的执行人可调整计划');
+        }
+        if (current.archived || current.status !== 'in_progress' || !tasks.length) {
+          throw new ConflictException('仅可调整执行中且有未完成任务的未归档需求');
+        }
+        if (current.updatedAt.toISOString() !== expectedUpdatedAt) {
+          throw new ConflictException('需求已被更新，请刷新后重新调整');
+        }
+        const dateChanged = plannedLaunchDate !== current.plannedLaunchDate;
+        const hoursChanged = estimatedWorkload !== current.estimatedWorkload;
+        if (!dateChanged && !hoursChanged) throw new BadRequestException('执行计划没有变化');
+        if (dateChanged && plannedLaunchDate < todayIsoDate()) {
+          throw new BadRequestException('新上线日期不能早于今天');
+        }
+        if (dateChanged && tasks.some(task => task.planStart && task.planStart > plannedLaunchDate)) {
+          throw new BadRequestException('新上线日期不能早于未完成任务的计划开始日');
+        }
+        const updatedAt = new Date(Math.max(Date.now(), current.updatedAt.getTime() + 1));
+        const audit = { updatedAt, updatedBy: viewer.userId };
+        const updated = await tx.update(demands)
+          .set({ estimatedWorkload, plannedLaunchDate, ...audit })
+          .where(and(eq(demands.id, id), eq(demands.status, 'in_progress'), eq(demands.archived, false)))
+          .returning({ id: demands.id });
+        if (!updated.length) throw new ConflictException('需求状态已变更，请刷新后重试');
+
+        const changes: string[] = [];
+        if (hoursChanged) {
+          changes.push(`预期工时：${current.estimatedWorkload ?? '未填写'} → ${estimatedWorkload} 小时`);
+        }
+        if (dateChanged) {
+          // 跟随原上线日、未排期或超过新上线日的任务一起调整，保留更早的独立截止日。
+          const ids = tasks.filter(task => task.planEnd === null ||
+            task.planEnd === current.plannedLaunchDate || task.planEnd > plannedLaunchDate,
+          ).map(task => task.id);
+          if (ids.length) {
+            const synced = await tx.update(demandExecutions)
+              .set({ planEnd: plannedLaunchDate, ...audit })
+              .where(and(pending, inArray(demandExecutions.id, ids)))
+              .returning({ id: demandExecutions.id });
+            if (synced.length !== ids.length) {
+              throw new ConflictException('执行任务已变化，请刷新后重试');
+            }
+          }
+          changes.push(`计划上线：${current.plannedLaunchDate ?? '未填写'} → ${plannedLaunchDate}，同步 ${ids.length} 个任务`);
+        }
+        await writeDemandStatusLog(tx, {
+          demandId: id,
+          operator: viewer.userId,
+          action: 'plan_update',
+          note: changes.join('\n'),
+        });
+        return { id };
+      });
+    } catch (error) {
+      if (extractPostgresErrorCode(error) === '55P03') {
+        throw new ConflictException('需求或执行任务正在更新，请刷新后重试');
+      }
+      throw error;
+    }
   }
 
   async saveClosureMaterials(

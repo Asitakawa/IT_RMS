@@ -29,6 +29,7 @@ import { StatusTag } from '@client/src/components/demand-tags';
 import { useAnalyticsDashboard } from '@client/src/hooks/use-analytics';
 import {
   useDashboard,
+  usePoolCounts,
   useCommitteeFocus,
 } from '@client/src/hooks/use-demands';
 import { extractApiErrorMessage } from '@client/src/utils/api-error';
@@ -37,6 +38,7 @@ import type {
   AnalyticsDashboardResult,
   AnalyticsMonthlyPoint,
   CommitteeFocusItem,
+  PoolCountsResult,
 } from '@shared/api.interface';
 
 interface KpiItem {
@@ -49,21 +51,15 @@ interface KpiItem {
   hint: string;
 }
 
-/** 从数据分析结果里凭状态归组累加某一池的需求数 */
-const sumStatusCounts = (
-  result: AnalyticsDashboardResult | undefined,
-  statuses: string[],
-): number =>
-  (result?.statusStats ?? [])
-    .filter((stat) => statuses.includes(stat.status))
-    .reduce((total, stat) => total + stat.count, 0);
+const businessToday = () => dayjs(new Date(Date.now() + 8 * 3600_000).toISOString().slice(0, 10));
 
 const buildKpiItems = (
   result: AnalyticsDashboardResult | undefined,
+  pools: PoolCountsResult | undefined,
   focusEvaluating: CommitteeFocusItem[] | undefined,
 ): KpiItem[] => {
-  const currentMonth: string = dayjs().format('YYYY-MM');
-  const lastMonth: string = dayjs().subtract(1, 'month').format('YYYY-MM');
+  const currentMonth: string = businessToday().format('YYYY-MM');
+  const lastMonth: string = businessToday().subtract(1, 'month').format('YYYY-MM');
   const monthlyTrend: AnalyticsMonthlyPoint[] = result?.monthlyTrend ?? [];
   const monthClosed: number =
     monthlyTrend.find((point: AnalyticsMonthlyPoint) => point.month === currentMonth)?.closed ?? 0;
@@ -83,18 +79,18 @@ const buildKpiItems = (
   return [
     {
       key: 'totalDemands',
-      label: '总需求',
+      label: '近 90 天新增',
       to: '/manage/demands',
       icon: ClipboardList,
-      value: String(result?.kpi.totalDemands ?? 0),
-      hint: `本月新增 ${result?.kpi.monthCreated ?? 0}`,
+      value: String(monthlyTrend.reduce((total, point) => total + point.created, 0)),
+      hint: `本月新增 ${monthlyTrend.find(point => point.month === currentMonth)?.created ?? 0}`,
     },
     {
       key: 'evaluatingPool',
       label: '评估池',
       to: '/manage/evaluating',
       icon: ClipboardCheck,
-      value: String(sumStatusCounts(result, ['evaluating'])),
+      value: pools ? String(pools.evaluating) : '—',
       hint: evaluatingHint,
     },
     {
@@ -102,10 +98,8 @@ const buildKpiItems = (
       label: '执行池',
       to: '/manage/executing',
       icon: Hammer,
-      value: String(
-        sumStatusCounts(result, ['in_progress', 'pending_acceptance']),
-      ),
-      hint: `执行中 ${sumStatusCounts(result, ['in_progress'])} · 待验收 ${sumStatusCounts(result, ['pending_acceptance'])}`,
+      value: pools ? String(pools.executing + pools.pendingAcceptance) : '—',
+      hint: pools ? `执行中 ${pools.executing} · 待验收 ${pools.pendingAcceptance}` : '暂未获取池数据',
     },
     {
       key: 'monthClosed',
@@ -120,14 +114,16 @@ const buildKpiItems = (
 
 const KpiCards = ({
   result,
+  pools,
   focusEvaluating,
   isLoading,
 }: {
   result: AnalyticsDashboardResult | undefined;
+  pools: PoolCountsResult | undefined;
   focusEvaluating: CommitteeFocusItem[] | undefined;
   isLoading: boolean;
 }) => {
-  const items: KpiItem[] = buildKpiItems(result, focusEvaluating);
+  const items: KpiItem[] = buildKpiItems(result, pools, focusEvaluating);
 
   return (
     <section className="space-y-4">
@@ -317,7 +313,14 @@ const FocusCard = ({
 };
 
 const ManageDashboard = () => {
-  const analytics = useAnalyticsDashboard({});
+  const today = businessToday();
+  const pools = usePoolCounts();
+  // 保留概览的近 90 天及上月对比，流程池总量独立于所选工时窗口。
+  const analytics = useAnalyticsDashboard({
+    from: today.subtract(89, 'day').format('YYYY-MM-DD'),
+    to: today.format('YYYY-MM-DD'),
+    scope: 'all',
+  });
   const focus = useCommitteeFocus();
   const dashboard = useDashboard();
 
@@ -328,7 +331,7 @@ const ManageDashboard = () => {
           <h1 className="text-5xl md:text-6xl font-bold tracking-tight">
             管理概览
           </h1>
-          <p className="mt-2 text-[13px] leading-5 text-muted-foreground">
+          <div className="mt-2 text-[13px] leading-5 text-muted-foreground">
             {dashboard.isLoading ? (
               <Skeleton className="h-4 w-64" />
             ) : (
@@ -349,19 +352,19 @@ const ManageDashboard = () => {
                 <span className="tnum"> · {formatCnDate(dayjs())}</span>
               </>
             )}
-          </p>
+          </div>
         </div>
       </header>
 
       <div className="mt-8 space-y-8">
-        {analytics.isError || focus.isError ? (
+        {analytics.isError || focus.isError || pools.isError ? (
           <Alert variant="destructive">
             <TriangleAlert aria-hidden="true" />
             <AlertTitle>管理概览数据加载失败</AlertTitle>
             <AlertDescription>
               <p>
                 {extractApiErrorMessage(
-                  analytics.error ?? focus.error,
+                  analytics.error ?? focus.error ?? pools.error,
                   '无法获取全局指标或例会焦点，请稍后重新加载',
                 )}
               </p>
@@ -371,6 +374,7 @@ const ManageDashboard = () => {
                 className="mt-1"
                 onClick={() => {
                   void analytics.refetch();
+                  void pools.refetch();
                   void focus.refetch();
                 }}
               >
@@ -382,8 +386,9 @@ const ManageDashboard = () => {
 
         <KpiCards
           result={analytics.data}
+          pools={pools.data}
           focusEvaluating={focus.data?.evaluating}
-          isLoading={analytics.isLoading}
+          isLoading={analytics.isLoading || pools.isLoading}
         />
 
         <section className="space-y-4">

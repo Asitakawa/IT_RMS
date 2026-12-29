@@ -33,6 +33,8 @@ function invalidateExecutionScope(
 ) {
   void queryClient.invalidateQueries({ queryKey: ['gantt'] });
   void queryClient.invalidateQueries({ queryKey: ['demands'] });
+  void queryClient.invalidateQueries({ queryKey: ['analytics-dashboard'] });
+  void queryClient.invalidateQueries({ queryKey: ['daily-digest', 'mine'] });
   void queryClient.invalidateQueries({ queryKey: ['dashboard'] });
   void queryClient.invalidateQueries({ queryKey: ['myApprovals'] });
   void queryClient.invalidateQueries({ queryKey: ['demandTimeline'] });

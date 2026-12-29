@@ -49,7 +49,8 @@ export const toDayKey = (date: Date): string => {
 export const parseDate = (key: string): Date | null => {
   const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(key);
   if (match === null) return null;
-  return new Date(Number(match[1]), Number(match[2]) - 1, Number(match[3]));
+  const parsed = new Date(Number(match[1]), Number(match[2]) - 1, Number(match[3]));
+  return toDayKey(parsed) === key ? parsed : null;
 };
 
 /** 工作日判定：跳过周六日与法定节假日，调休补班日计入 */
@@ -75,11 +76,23 @@ export const countWorkdaysInclusive = (
   if (start === null || end === null) return null;
   if (start.getTime() > end.getTime()) return null;
 
-  let workdays = 0;
-  const cursor = new Date(start);
-  while (cursor.getTime() <= end.getTime()) {
-    if (isWorkday(cursor)) workdays += 1;
-    cursor.setDate(cursor.getDate() + 1);
+  // 整周批量计数。按 UTC 日历日求天数，夏令时切换不会让某一天多算或漏算。
+  const span = (Date.parse(to) - Date.parse(from)) / 86400_000 + 1;
+  const weeks = Math.floor(span / 7);
+  let workdays = weeks * 5;
+  for (let i = 0; i < span % 7; i++) {
+    const weekday = (start.getDay() + i) % 7;
+    if (weekday !== 0 && weekday !== 6) workdays++;
+  }
+  for (const key of holidaySet) {
+    if (key < from || key > to) continue;
+    const day = new Date(key).getUTCDay();
+    if (day !== 0 && day !== 6) workdays--;
+  }
+  for (const key of makeupSet) {
+    if (key < from || key > to) continue;
+    const day = new Date(key).getUTCDay();
+    if (day === 0 || day === 6 || holidaySet.has(key)) workdays++;
   }
   return workdays;
 };

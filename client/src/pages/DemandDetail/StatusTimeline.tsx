@@ -34,6 +34,8 @@ export const StatusTimeline = ({ logs }: StatusTimelineProps) => {
     (a: StatusLogItem, b: StatusLogItem) =>
       new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime(),
   );
+  // 调整计划等操作不产生新的流程阶段，当前标记跟随最近一次状态流转。
+  const currentIndex = orderedLogs.findIndex((log) => log.toStatus !== null);
 
   return (
     <DetailCard title="状态动态">
@@ -47,7 +49,7 @@ export const StatusTimeline = ({ logs }: StatusTimelineProps) => {
           {orderedLogs.map((log: StatusLogItem, index: number) => {
             const isLast: boolean = index === orderedLogs.length - 1;
             const isCurrent: boolean =
-              index === 0 &&
+              index === currentIndex &&
               log.toStatus !== null &&
               !TERMINAL_STATUSES.includes(log.toStatus);
             return (

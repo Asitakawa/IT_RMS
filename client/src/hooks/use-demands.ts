@@ -20,6 +20,7 @@ import {
   resubmitDemand,
   unarchiveDemand,
   updateDemand,
+  updateDemandPlan,
 } from '@client/src/api/demands';
 import type {
   AcceptRequest,
@@ -43,6 +44,7 @@ import type {
   PoolCountsResult,
   RateRequest,
   ResubmitRequest,
+  UpdateDemandPlanRequest,
   UpdateDemandRequest,
 } from '@shared/api.interface';
 
@@ -110,6 +112,8 @@ function useInvalidateDemandWrites() {
   return (demandId?: string) => {
     void queryClient.invalidateQueries({ queryKey: ['demands'] });
     void queryClient.invalidateQueries({ queryKey: ['dashboard'] });
+    void queryClient.invalidateQueries({ queryKey: ['analytics-dashboard'] });
+    void queryClient.invalidateQueries({ queryKey: ['daily-digest', 'mine'] });
     void queryClient.invalidateQueries({ queryKey: ['myApprovals'] });
     void queryClient.invalidateQueries({ queryKey: ['gantt'] });
     void queryClient.invalidateQueries({ queryKey: ['demandTimeline'] });
@@ -220,6 +224,17 @@ export function useUpdateDemand() {
   });
 }
 
+export function useUpdateDemandPlan() {
+  const invalidate = useInvalidateDemandWrites();
+  return useMutation({
+    mutationFn: ({ id, body }: { id: string; body: UpdateDemandPlanRequest }) =>
+      updateDemandPlan(id, body),
+    retry: false,
+    // 冲突时也重新读取最新版本，避免继续提交已过时的计划。
+    onSettled: (_result, _error, { id }) => invalidate(id),
+  });
+}
+
 export function useDeleteDemand() {
   const queryClient = useQueryClient();
   return useMutation({
@@ -227,6 +242,7 @@ export function useDeleteDemand() {
     retry: false,
     onSuccess: (_: void, id: string) => {
       void queryClient.invalidateQueries({ queryKey: ['demands'] });
+      void queryClient.invalidateQueries({ queryKey: ['analytics-dashboard'] });
       void queryClient.invalidateQueries({ queryKey: ['dashboard'] });
       void queryClient.invalidateQueries({ queryKey: ['myApprovals'] });
       queryClient.removeQueries({ queryKey: ['demand', id] });

@@ -9,7 +9,7 @@ interface MonthlyTrendChartProps {
   points: AnalyticsMonthlyPoint[];
 }
 
-/** 月度趋势：近 12 个月新增需求与完结需求两条折线 */
+/** 单月用柱状图对比新增与完结，多月保留折线趋势。 */
 const MonthlyTrendChart = ({ points }: MonthlyTrendChartProps) => {
   const [palette] = useState<AnalyticsPalette>(() => getAnalyticsPalette());
 
@@ -31,7 +31,7 @@ const MonthlyTrendChart = ({ points }: MonthlyTrendChartProps) => {
       xAxis: {
         type: 'category',
         data: points.map((point: AnalyticsMonthlyPoint) => point.month),
-        boundaryGap: false,
+        boundaryGap: points.length === 1,
         axisLine: { lineStyle: { color: palette.grid } },
         axisTick: { show: false },
         axisLabel: { color: palette.textMuted },
@@ -47,7 +47,8 @@ const MonthlyTrendChart = ({ points }: MonthlyTrendChartProps) => {
       series: [
         {
           name: '新增需求',
-          type: 'line',
+          type: points.length === 1 ? 'bar' : 'line',
+          barMaxWidth: 48,
           symbol: 'circle',
           symbolSize: 6,
           lineStyle: { width: 2, color: palette.primary },
@@ -56,7 +57,8 @@ const MonthlyTrendChart = ({ points }: MonthlyTrendChartProps) => {
         },
         {
           name: '完结需求',
-          type: 'line',
+          type: points.length === 1 ? 'bar' : 'line',
+          barMaxWidth: 48,
           symbol: 'circle',
           symbolSize: 6,
           lineStyle: { width: 2, color: palette.gray1 },

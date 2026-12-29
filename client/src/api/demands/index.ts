@@ -29,6 +29,7 @@ import type {
   RecycleBinListResult,
   RecycleBinMutationResponse,
   ResubmitRequest,
+  UpdateDemandPlanRequest,
   UpdateDemandRequest,
 } from '@shared/api.interface';
 import { API_PATHS } from '@shared/api.interface';
@@ -92,6 +93,17 @@ export function updateDemand(id: string, body: UpdateDemandRequest): Promise<Dem
   return apiRequest<DemandSummary>({
     url: API_PATHS.demandEdit(id),
     method: 'PUT',
+    data: body,
+  });
+}
+
+export function updateDemandPlan(
+  id: string,
+  body: UpdateDemandPlanRequest,
+): Promise<{ id: string }> {
+  return apiRequest<{ id: string }>({
+    url: API_PATHS.demandPlan(id),
+    method: 'PATCH',
     data: body,
   });
 }

@@ -1,10 +1,10 @@
-import { Inject, Injectable, Logger } from '@nestjs/common';
+import { BadRequestException, ForbiddenException, Inject, Injectable, Logger } from '@nestjs/common';
 import {
   AuthNPaasService,
   DRIZZLE_DATABASE,
   type PostgresJsDatabase,
 } from '@lark-apaas/fullstack-nestjs-core';
-import { and, asc, desc, eq, gte, inArray, isNotNull, lte, sql, type SQL } from 'drizzle-orm';
+import { and, asc, desc, eq, gte, inArray, isNotNull, lte, or, sql } from 'drizzle-orm';
 import {
   demandCategories,
   demandExecutions,
@@ -16,6 +16,7 @@ import type {
   AnalyticsAssigneeStat,
   AnalyticsCategoryCount,
   AnalyticsDashboardResult,
+  AnalyticsDemandHours,
   AnalyticsDepartmentStat,
   AnalyticsMonthlyPoint,
   AnalyticsPriorityCount,
@@ -25,16 +26,13 @@ import type {
   ManagedRole,
 } from '@shared/api.interface';
 import { countWorkdaysInclusive, WORK_HOURS_PER_DAY } from '@shared/workday-calendar';
+import { calculateHours, matchesHourWindow } from './hours';
 import type { AnalyticsDashboardQueryDto } from './analytics.dto';
 import { RoleManagerService } from '../role-manager/role-manager.service';
 
 /** 业务时区固定 Asia/Shanghai（UTC+8），与 demands 模块口径一致；SQL 内直接写字面量，保证 GROUP BY 与 SELECT 表达式一致 */
 const BUSINESS_OFFSET_MS = 8 * 3600_000;
-/** 月度趋势窗口：近 12 个自然月（有 from/to 时对齐窗口，最多回溯 24 个月） */
-const TREND_MONTHS = 12;
 const MAX_TREND_MONTHS = 24;
-/** 默认统计窗口：近 90 天 */
-const DEFAULT_WINDOW_DAYS = 90;
 const UNCATEGORIZED_NAME = '未分类';
 const BATCH_USER_SIZE = 100;
 const ACTIVE_DEMAND_STATUSES: DemandStatus[] = [
@@ -55,30 +53,8 @@ interface KpiRow {
   totalDemands: number;
   monthCreated: number;
   closedDemands: number;
-  totalExecutions: number;
-  estimatedWorkloadTotal: number;
   averageRating: number | null;
   ratedCount: number;
-}
-
-interface WorkloadRow {
-  actualWorkloadTotal: number;
-}
-
-type AssigneeAggregateRow = {
-  assigneeId: string;
-  total: number;
-  pending: number;
-  inProgress: number;
-  done: number;
-  workload: number;
-  /** avg() 返回 numeric，驱动侧为字符串；无完成任务时为 null */
-  avgWorkHours: string | null;
-};
-
-interface AssigneeEstimateRow {
-  assigneeId: string;
-  demandId: string;
 }
 
 interface DepartmentAggregateRow {
@@ -124,56 +100,20 @@ export class AnalyticsService {
     query: AnalyticsDashboardQueryDto,
     viewerUserId?: string,
   ): Promise<AnalyticsDashboardResult> {
-    const monthStart = businessMonthStart(0);
-    const monthStartIso = monthStart.toISOString();
-    const { windowFrom, windowTo } = resolveWindow(query);
-    const demandWindow: SQL[] = [gte(demands.createdAt, windowFrom)];
-    if (windowTo !== null) demandWindow.push(lte(demands.createdAt, windowTo));
-    const demandWindowWhere = and(...demandWindow);
-    const executionWindow: SQL[] = [gte(demandExecutions.createdAt, windowFrom)];
-    if (windowTo !== null) executionWindow.push(lte(demandExecutions.createdAt, windowTo));
-    const executionWindowWhere = and(...executionWindow);
-    const mineOnly =
-      query.scope === 'mine' && typeof viewerUserId === 'string' && viewerUserId.length > 0;
-    const mineUserId = viewerUserId ?? '';
-    const myAssigneeFilter = mineOnly
-      ? sql`(${demandExecutions.assignee}).user_id = ${mineUserId}`
-      : null;
-    const executionScopeWhere = myAssigneeFilter
-      ? and(executionWindowWhere, myAssigneeFilter)
-      : executionWindowWhere;
-    let myDemandIds: string[] | null = null;
-    if (mineOnly) {
-      const myRows = await this.db
-        .selectDistinct({ demandId: demandExecutions.demandId })
-        .from(demandExecutions)
-        .where(executionScopeWhere);
-      myDemandIds = myRows.map((row: { demandId: string }) => row.demandId);
-      if (myDemandIds.length === 0) {
-        return {
-          kpi: {
-            totalDemands: 0,
-            monthCreated: 0,
-            closedDemands: 0,
-            totalExecutions: 0,
-            estimatedWorkloadTotal: 0,
-            actualWorkloadTotal: 0,
-            spareWorkload: await this.buildSpareWorkload(query, 0, true),
-            averageRating: null,
-            ratedCount: 0,
-          },
-          assigneeStats: [],
-          departmentStats: [],
-          statusStats: [],
-          priorityStats: [],
-          monthlyTrend: await this.buildMonthlyTrend(windowFrom, windowTo, []),
-          categoryStats: [],
-          ratingDistribution: [],
-        };
-      }
-    }
-    const demandScopeWhere: SQL | undefined =
-      mineOnly && myDemandIds !== null ? inArray(demands.id, myDemandIds) : demandWindowWhere;
+    const { windowFrom, windowTo, from, to, workdays } = resolveWindow(query);
+    if (query.scope === 'mine' && !viewerUserId) throw new ForbiddenException('未识别当前用户');
+    const mineId = query.scope === 'mine' ? viewerUserId : undefined;
+    const [{ totals, assigneeStats, demandHours }, headcount] = await Promise.all([
+      this.readHours(from, to, mineId),
+      mineId ? Promise.resolve(1) : this.countManagedMembers(),
+    ]);
+    const capacity = headcount === null ? null : workdays * WORK_HOURS_PER_DAY * headcount;
+    // 团队覆盖本期新建及跨期执行的需求，个人仅覆盖本期参与的需求。
+    const involvedIds = demandHours.map(item => item.id);
+    const myDemandIds = mineId ? involvedIds : null;
+    const involved = involvedIds.length ? inArray(demands.id, involvedIds) : sql`false`;
+    const createdInWindow = and(gte(demands.createdAt, windowFrom), lte(demands.createdAt, windowTo));
+    const demandScopeWhere = mineId ? involved : or(createdInWindow, involved);
     const activeStatusSql = sql.join(
       ACTIVE_DEMAND_STATUSES.map((status: DemandStatus) => sql`${status}`),
       sql`, `,
@@ -184,58 +124,21 @@ export class AnalyticsService {
       ${demandCategories.name}, ${UNCATEGORIZED_NAME}::text
     )`;
 
-    const workloadPromise: Promise<WorkloadRow[]> = mineOnly
-      ? Promise.resolve([])
-      : this.db
-          .select({
-            actualWorkloadTotal: sql<number>`(coalesce(sum(${demandExecutions.actualWorkdays}), 0))::int`,
-          })
-          .from(demandExecutions)
-          .innerJoin(demands, eq(demandExecutions.demandId, demands.id))
-          .where(and(demandWindowWhere, eq(demands.status, 'closed')));
-
-    const [kpiRows, workloadRows, assigneeRows, estimateRows, departmentRows, statusRows, priorityRows, categoryRows, ratingRows] =
+    const [kpiRows, monthlyTrend, departmentRows, statusRows, priorityRows, categoryRows, ratingRows] =
       await Promise.all([
         this.db
           .select({
             totalDemands: sql<number>`(count(*))::int`,
             monthCreated:
-              sql<number>`(count(*) filter (where ${demands.createdAt} >= ${monthStartIso}::timestamptz))::int`,
+              sql<number>`(count(*) filter (where ${createdInWindow}))::int`,
             closedDemands:
               sql<number>`(count(*) filter (where ${demands.status} = 'closed'))::int`,
-            estimatedWorkloadTotal:
-              sql<number>`(coalesce(sum(${demands.estimatedWorkload}), 0))::int`,
-            totalExecutions: sql<number>`(select (count(*))::int from ${demandExecutions} where ${executionScopeWhere})`,
             averageRating: sql<number | null>`(round(avg(${demands.rating}), 1))::float`,
             ratedCount: sql<number>`(count(${demands.rating}))::int`,
           })
           .from(demands)
           .where(demandScopeWhere),
-        workloadPromise,
-        this.db
-          .select({
-            assigneeId: sql<string>`(${demandExecutions.assignee}).user_id`,
-            total: sql<number>`(count(*))::int`,
-            pending:
-              sql<number>`(count(*) filter (where ${demandExecutions.status} = 'pending'))::int`,
-            inProgress:
-              sql<number>`(count(*) filter (where ${demandExecutions.status} = 'in_progress'))::int`,
-            done: sql<number>`(count(*) filter (where ${demandExecutions.status} = 'done'))::int`,
-            workload: sql<number>`(coalesce(sum(${demandExecutions.actualWorkdays}), 0))::int`,
-            avgWorkHours: sql<string | null>`avg(${demandExecutions.actualWorkdays})
-              filter (where ${demandExecutions.status} = 'done')`,
-          })
-          .from(demandExecutions)
-          .where(executionScopeWhere)
-          .groupBy(sql`(${demandExecutions.assignee}).user_id`)
-          .orderBy(desc(sql`count(*)`)),
-        this.db
-          .selectDistinct({
-            assigneeId: sql<string>`(${demandExecutions.assignee}).user_id`,
-            demandId: demandExecutions.demandId,
-          })
-          .from(demandExecutions)
-          .where(executionScopeWhere),
+        this.buildMonthlyTrend(windowFrom, windowTo, myDemandIds),
         this.db
           .select({
             department: demands.department,
@@ -293,30 +196,20 @@ export class AnalyticsService {
           .orderBy(asc(demands.rating)),
       ]);
 
-    const [assigneeStats, monthlyTrend] = await Promise.all([
-      this.buildAssigneeStats(assigneeRows, estimateRows),
-      this.buildMonthlyTrend(windowFrom, windowTo, myDemandIds),
-    ]);
-
     const kpiRow: KpiRow | undefined = kpiRows[0];
-    const workloadRow: WorkloadRow | undefined = workloadRows[0];
-    const estimatedWorkloadTotal = kpiRow?.estimatedWorkloadTotal ?? 0;
-    const actualWorkloadTotal = mineOnly
-      ? assigneeRows[0]?.workload ?? 0
-      : workloadRow?.actualWorkloadTotal ?? 0;
-    const spareWorkload = await this.buildSpareWorkload(
-      query,
-      actualWorkloadTotal,
-      mineOnly,
-    );
     const kpi = {
       totalDemands: kpiRow?.totalDemands ?? 0,
       monthCreated: kpiRow?.monthCreated ?? 0,
       closedDemands: kpiRow?.closedDemands ?? 0,
-      totalExecutions: kpiRow?.totalExecutions ?? 0,
-      estimatedWorkloadTotal,
-      actualWorkloadTotal,
-      spareWorkload,
+      totalExecutions: assigneeStats.reduce((count, item) => count + item.total, 0),
+      estimatedWorkloadTotal: totals.estimated,
+      actualWorkloadTotal: totals.actual,
+      reservedWorkload: totals.reserved,
+      unreportedCount: totals.unreported,
+      workdays,
+      headcount,
+      capacity,
+      spareWorkload: capacity === null ? null : Math.round((capacity - totals.actual - totals.reserved) * 100) / 100,
       averageRating: kpiRow?.averageRating ?? null,
       ratedCount: kpiRow?.ratedCount ?? 0,
     };
@@ -334,6 +227,7 @@ export class AnalyticsService {
 
     return {
       kpi,
+      demandHours,
       assigneeStats,
       departmentStats,
       statusStats: this.mapStatusStats(statusRows),
@@ -356,24 +250,105 @@ export class AnalyticsService {
     };
   }
 
-  /** 空余工时：窗口工作日数×8×人数−实际；mine=1 人口径，all=角色管理成员去重数；窗口不全或人数不可得返回 null */
-  private async buildSpareWorkload(
-    query: AnalyticsDashboardQueryDto,
-    actualWorkloadTotal: number,
-    mineOnly: boolean,
-  ): Promise<number | null> {
-    if (typeof query.from !== 'string' || typeof query.to !== 'string') {
-      return null;
+  /** 先查与窗口相交的需求，再拿整单任务。先按人或任务起始日裁切会漏掉跨月任务，或放大多人估时。 */
+  private async readHours(from: string, to: string, mineId?: string) {
+    const e = demandExecutions;
+    const created = sql<string>`(${e.createdAt} at time zone 'Asia/Shanghai')::date`;
+    const start = sql<string>`coalesce(${e.planStart}, ${created})`;
+    const end = sql<string | null>`coalesce(${e.planEnd}, ${demands.plannedLaunchDate})`;
+    const assignee = sql<string>`(${e.assignee}).user_id`;
+    const candidates = this.db
+      .selectDistinct({ demandId: e.demandId })
+      .from(e)
+      .innerJoin(demands, eq(e.demandId, demands.id))
+      .where(and(
+        mineId ? sql`${assignee} = ${mineId}` : undefined,
+        sql`least(${start}, ${e.actualEnd}) <= ${to}::date`,
+        sql`greatest(${start}, ${end}, ${e.actualEnd}, ${created}) >= ${from}::date`,
+      ));
+    const rows = await this.db
+      .select({
+        demandId: e.demandId,
+        no: demands.demandNo,
+        title: demands.title,
+        demandStatus: demands.status,
+        plannedLaunchDate: demands.plannedLaunchDate,
+        estimate: demands.estimatedWorkload,
+        assigneeId: assignee,
+        status: e.status,
+        actual: e.actualWorkdays,
+        start: sql<string>`(${start})::text`,
+        end: sql<string | null>`(${end})::text`,
+        completed: e.actualEnd,
+        created: sql<string>`(${created})::text`,
+        round: sql<number>`(select 1 + count(*)::int from ${demandStatusLogs}
+          where ${demandStatusLogs.demandId} = ${e.demandId}
+            and ${demandStatusLogs.action} = 'accept_rejected'
+            and ${demandStatusLogs.createdAt} <= ${e.createdAt})`,
+      })
+      .from(e)
+      .innerJoin(demands, eq(e.demandId, demands.id))
+      .where(inArray(e.demandId, candidates))
+      .orderBy(desc(demands.updatedAt), asc(e.id));
+
+    // 验收退回会复制首轮排期，不能把本轮工作倒算进首轮。
+    for (const row of rows) {
+      if (row.round > 1 && row.start < row.created) row.start = row.created;
     }
-    const workdays = countWorkdaysInclusive(query.from, query.to);
-    if (workdays === null) return null;
-    let headcount = 1;
-    if (!mineOnly) {
-      const managedCount = await this.countManagedMembers();
-      if (managedCount === null) return null;
-      headcount = managedCount;
+    const totals = calculateHours(rows, from, to, mineId);
+    const counts = new Map<string, {
+      total: number; pending: number; inProgress: number; done: number;
+      reported: number; completedHours: number;
+    }>();
+    const demandsInWindow = new Map<string, AnalyticsDemandHours>();
+    for (const row of rows) {
+      if (mineId && row.assigneeId !== mineId) continue;
+      if (!matchesHourWindow(row, from, to)) continue;
+      const count = counts.get(row.assigneeId) ?? {
+        total: 0, pending: 0, inProgress: 0, done: 0, reported: 0, completedHours: 0,
+      };
+      count.total += 1;
+      if (row.status === 'pending') count.pending += 1;
+      if (row.status === 'in_progress') count.inProgress += 1;
+      if (row.status === 'done') {
+        count.done += 1;
+        if (row.actual !== null) {
+          count.reported += 1;
+          count.completedHours += row.actual;
+        }
+      }
+      counts.set(row.assigneeId, count);
+      const hours = totals.byDemand.get(row.demandId);
+      if (hours && !demandsInWindow.has(row.demandId) && isDemandStatus(row.demandStatus)) {
+        demandsInWindow.set(row.demandId, {
+          id: row.demandId, no: row.no, title: row.title, status: row.demandStatus,
+          plannedLaunchDate: row.plannedLaunchDate, estimatedWorkload: row.estimate,
+          actual: hours.actual, reserved: hours.reserved, unreported: hours.unreported,
+        });
+      }
     }
-    return workdays * WORK_HOURS_PER_DAY * headcount - actualWorkloadTotal;
+    const assigneeStats: AnalyticsAssigneeStat[] = [];
+    const users = await this.loadUserDisplays([...counts.keys()]);
+    for (const [assigneeId, count] of counts) {
+      const user = users.get(assigneeId);
+      const value = totals.byAssignee.get(assigneeId);
+      assigneeStats.push({
+        assigneeId,
+        assigneeName: user?.name || '未获取姓名',
+        avatar: user?.avatar,
+        total: count.total,
+        pending: count.pending,
+        inProgress: count.inProgress,
+        done: count.done,
+        doneRate: roundOneDecimal(count.done * 100 / count.total),
+        estimatedWorkload: value?.estimated ?? 0,
+        actualWorkload: value?.actual ?? 0,
+        reservedWorkload: value?.reserved ?? 0,
+        avgWorkHours: count.reported ? roundOneDecimal(count.completedHours / count.reported) : null,
+      });
+    }
+    assigneeStats.sort((a, b) => b.total - a.total);
+    return { totals, assigneeStats, demandHours: [...demandsInWindow.values()] };
   }
 
   /** 角色管理（super_admin∪admin）成员去重数；查询失败或为零时返回 null（空余工时显示「—」） */
@@ -396,83 +371,18 @@ export class AnalyticsService {
     }
   }
 
-  private async buildAssigneeStats(
-    rows: AssigneeAggregateRow[],
-    estimateRows: AssigneeEstimateRow[],
-  ): Promise<AnalyticsAssigneeStat[]> {
-    const demandIds = Array.from(
-      new Set(estimateRows.map((row: AssigneeEstimateRow) => row.demandId)),
-    );
-    const demandWorkloads = new Map<string, number>();
-    if (demandIds.length > 0) {
-      const demandRows = await this.db
-        .select({ id: demands.id, workload: demands.estimatedWorkload })
-        .from(demands)
-        .where(inArray(demands.id, demandIds));
-      demandRows.forEach((row: { id: string; workload: number | null }) => {
-        if (row.workload !== null) demandWorkloads.set(row.id, row.workload);
-      });
-    }
-    const estimateByAssignee = new Map<string, number>();
-    estimateRows.forEach((row: AssigneeEstimateRow) => {
-      const workload = demandWorkloads.get(row.demandId);
-      if (workload === undefined) return;
-      estimateByAssignee.set(
-        row.assigneeId,
-        (estimateByAssignee.get(row.assigneeId) ?? 0) + workload,
-      );
-    });
-
-    const users = await this.loadUserDisplays(
-      rows.map((row: AssigneeAggregateRow) => row.assigneeId),
-    );
-
-    return rows.map((row: AssigneeAggregateRow): AnalyticsAssigneeStat => {
-      const user = users.get(row.assigneeId);
-      const avgWorkHoursRaw = row.avgWorkHours === null ? null : Number(row.avgWorkHours);
-      const stat: AnalyticsAssigneeStat = {
-        assigneeId: row.assigneeId,
-        assigneeName: user?.name ?? '',
-        total: row.total,
-        pending: row.pending,
-        inProgress: row.inProgress,
-        done: row.done,
-        doneRate: row.total > 0 ? roundOneDecimal((row.done / row.total) * 100) : 0,
-        estimatedWorkload: estimateByAssignee.get(row.assigneeId) ?? 0,
-        avgWorkHours:
-          avgWorkHoursRaw !== null && Number.isFinite(avgWorkHoursRaw)
-            ? roundOneDecimal(avgWorkHoursRaw)
-            : null,
-        actualWorkload: row.workload,
-      };
-      if (user && user.avatar) stat.avatar = user.avatar;
-      return stat;
-    });
-  }
-
   private async buildMonthlyTrend(
     windowFrom: Date,
-    windowTo: Date | null,
+    windowTo: Date,
     demandIds: string[] | null,
   ): Promise<AnalyticsMonthlyPoint[]> {
-    const nowShifted = new Date(Date.now() + BUSINESS_OFFSET_MS);
-    const currentMonthStart = businessMonthStart(0);
-    const earliestAllowed = businessMonthStart(-(MAX_TREND_MONTHS - 1));
-    const rawStart = businessMonthFloor(windowFrom);
-    const trendStart = rawStart < earliestAllowed ? earliestAllowed : rawStart;
-    const trendStartFinal = trendStart < currentMonthStart ? trendStart : currentMonthStart;
-
-    const endRef = windowTo !== null ? windowTo : nowShifted;
-    const endMonth = businessMonthFloor(endRef);
-    const trendEnd = endMonth < currentMonthStart ? endMonth : currentMonthStart;
-
-    const months: MonthWindow[] = []
-    for (let cursor = new Date(trendStartFinal); cursor <= trendEnd; cursor = businessNextMonth(cursor)) {
-      months.push({ key: businessMonthKey(cursor), start: new Date(cursor) });
-      if (months.length >= MAX_TREND_MONTHS) break;
-    }
-    if (months.length === 0) {
-      months.push({ key: businessMonthKey(trendEnd), start: trendEnd });
+    const trendEnd = businessMonthFloor(windowTo);
+    const earliest = new Date(trendEnd.getTime() + BUSINESS_OFFSET_MS);
+    earliest.setUTCMonth(earliest.getUTCMonth() - MAX_TREND_MONTHS + 1);
+    const trendStart = new Date(Math.max(earliest.getTime() - BUSINESS_OFFSET_MS, windowFrom.getTime()));
+    const months: MonthWindow[] = [];
+    for (let cursor = businessMonthFloor(trendStart); cursor <= trendEnd; cursor = businessNextMonth(cursor)) {
+      months.push({ key: businessMonthKey(cursor), start: cursor });
     }
 
     const monthExprCreated = sql<string>`to_char(
@@ -491,7 +401,6 @@ export class AnalyticsService {
         }),
       );
     }
-    const trendWindow: SQL[] = [gte(demands.createdAt, trendStartFinal)];
     const [createdRows, closedRows] = await Promise.all([
       this.db
         .select({
@@ -501,8 +410,8 @@ export class AnalyticsService {
         .from(demands)
         .where(
           and(
-            ...trendWindow,
-            ...(windowTo !== null ? [lte(demands.createdAt, windowTo)] : []),
+            gte(demands.createdAt, trendStart),
+            lte(demands.createdAt, windowTo),
             ...(demandIds !== null ? [inArray(demands.id, demandIds)] : []),
           ),
         )
@@ -517,8 +426,8 @@ export class AnalyticsService {
           and(
             eq(demandStatusLogs.toStatus, 'closed'),
             eq(demandStatusLogs.action, 'accept'),
-            gte(demandStatusLogs.createdAt, trendStartFinal),
-            ...(windowTo !== null ? [lte(demandStatusLogs.createdAt, windowTo)] : []),
+            gte(demandStatusLogs.createdAt, trendStart),
+            lte(demandStatusLogs.createdAt, windowTo),
             ...(demandIds !== null
               ? [inArray(demandStatusLogs.demandId, demandIds)]
               : []),
@@ -603,14 +512,6 @@ function roundOneDecimal(value: number): number {
   return Math.round(value * 10) / 10;
 }
 
-/** 业务时区（UTC+8）下偏移 offsetMonths 个月的自然月 1 号 00:00（返回 UTC 时刻） */
-function businessMonthStart(offsetMonths: number): Date {
-  const shifted = new Date(Date.now() + BUSINESS_OFFSET_MS);
-  return new Date(
-    Date.UTC(shifted.getUTCFullYear(), shifted.getUTCMonth() + offsetMonths, 1) - BUSINESS_OFFSET_MS,
-  );
-}
-
 function businessMonthKey(date: Date): string {
   const shifted = new Date(date.getTime() + BUSINESS_OFFSET_MS);
   const year = shifted.getUTCFullYear();
@@ -633,25 +534,19 @@ function businessNextMonth(date: Date): Date {
   );
 }
 
-/** 解析统计窗口：from 缺省近 90 天，to 缺省不限；返回 Date（Drizzle helper）与 ISO 字符串（raw SQL） */
-function resolveWindow(query: AnalyticsDashboardQueryDto): {
-  windowFrom: Date;
-  windowTo: Date | null;
-  windowToIso: string | null;
-} {
-  const nowShifted = new Date(Date.now() + BUSINESS_OFFSET_MS);
-  const todayKey = nowShifted.toISOString().slice(0, 10);
-  const windowTo = query.to ? new Date(`${query.to}T23:59:59.999+08:00`) : null;
-  const windowToIso = query.to ? `${query.to}T23:59:59.999+08:00` : null;
-  if (query.from) {
-    return {
-      windowFrom: new Date(`${query.from}T00:00:00+08:00`),
-      windowTo,
-      windowToIso,
-    };
-  }
-  const windowFrom = new Date(
-    new Date(`${todayKey}T00:00:00+08:00`).getTime() - (DEFAULT_WINDOW_DAYS - 1) * 86400_000,
-  );
-  return { windowFrom, windowTo, windowToIso };
+/** 默认整个月，包含本月尚未到来的工作日。边界按上海时间校验。 */
+function resolveWindow(query: AnalyticsDashboardQueryDto) {
+  const from = query.from ?? `${(query.to ?? businessMonthKey(new Date())).slice(0, 7)}-01`;
+  const windowFrom = new Date(`${from}T00:00:00+08:00`);
+  const valid = (key: string, date: Date) => Number.isFinite(date.getTime())
+    && new Date(date.getTime() + BUSINESS_OFFSET_MS).toISOString().slice(0, 10) === key;
+  if (!valid(from, windowFrom)) throw new BadRequestException('起始日期无效');
+  const to = query.to ?? new Date(businessNextMonth(windowFrom).getTime() - 1 + BUSINESS_OFFSET_MS)
+    .toISOString().slice(0, 10);
+  const windowTo = new Date(`${to}T23:59:59.999+08:00`);
+  if (!valid(to, windowTo)) throw new BadRequestException('截止日期无效');
+  if (from > to) throw new BadRequestException('起始日期不能晚于截止日期');
+  const workdays = countWorkdaysInclusive(from, to);
+  if (workdays === null) throw new BadRequestException('统计日期无效');
+  return { windowFrom, windowTo, from, to, workdays };
 }

@@ -324,6 +324,13 @@ export interface DemandSummary {
   updatedAt: string;
 }
 
+/** 修正执行计划时携带打开详情时的版本，防止覆盖其他人的变更。 */
+export interface UpdateDemandPlanRequest {
+  estimatedWorkload: number;
+  plannedLaunchDate: string;
+  expectedUpdatedAt: string;
+}
+
 export interface DemandDetail extends DemandSummary {
   description: string;
   attachments: Attachment[];
@@ -1113,6 +1120,7 @@ export const STATUS_LOG_ACTIONS = [
   'evaluation_transfer',
   'execution_transfer',
   'evaluate',
+  'plan_update',
   'assign',
   'execute_done',
   'accept',
@@ -1141,6 +1149,7 @@ export const STATUS_LOG_ACTION_LABELS: Record<string, string> = {
   evaluation_transfer: '转交评估',
   execution_transfer: '转交执行人',
   evaluate: '完成评估',
+  plan_update: '调整执行计划',
   assign: '分派执行任务',
   execute_done: '执行完成',
   accept: '验收通过',
@@ -1371,7 +1380,7 @@ export const ANALYTICS_SCOPE_LABELS: Record<AnalyticsScope, string> = {
 };
 
 export interface AnalyticsDashboardQuery {
-  /** 统计窗口起 yyyy-MM-dd（默认近 90 天） */
+  /** 统计窗口起 yyyy-MM-dd（默认本月） */
   from?: string;
   /** 统计窗口止 yyyy-MM-dd */
   to?: string;
@@ -1388,12 +1397,29 @@ export interface AnalyticsKpi {
   averageRating: number | null;
   /** 已评分数（评分覆盖率分母用） */
   ratedCount: number;
-  /** 预期工时合计（小时）：all=窗口内已填预估的需求合计（不限状态）；mine=名下任务涉及需求（去重）合计 */
+  /** 需求预期按任务、工作日分摊到本期，供对照 */
   estimatedWorkloadTotal: number;
-  /** 实际工时合计（小时）：all=已验收（closed）需求全部任务填报合计；mine=名下任务填报合计（不限需求状态） */
+  /** 实报按执行区间分摊，包含已完成及归档 */
   actualWorkloadTotal: number;
-  /** 空余工时（小时）：统计窗口工作日数×8×人数−实际工时，可为负；all 口径人数=角色管理（super_admin∪admin）成员去重数，mine=1；窗口起止日不全或人数不可得时为 null */
+  reservedWorkload: number;
+  unreportedCount: number;
+  headcount: number | null;
+  workdays: number;
+  capacity: number | null;
+  /** 剩余 = 总量 − 实报 − 仍占用的计划工时，可为负 */
   spareWorkload: number | null;
+}
+
+export interface AnalyticsDemandHours {
+  id: string;
+  no: string;
+  title: string;
+  status: DemandStatus;
+  plannedLaunchDate: string | null;
+  estimatedWorkload: number | null;
+  reserved: number;
+  actual: number;
+  unreported: number;
 }
 
 export interface AnalyticsAssigneeStat {
@@ -1406,8 +1432,9 @@ export interface AnalyticsAssigneeStat {
   done: number;
   /** 完成率 0-100，保留一位小数 */
   doneRate: number;
-  /** 名下任务所属需求（去重）的预期工时合计（小时） */
+  /** 所选期间分摊给本人的预期与剩余占用 */
   estimatedWorkload: number;
+  reservedWorkload: number;
   /** 已完成任务的平均填报工时（小时），无完成任务为 null */
   avgWorkHours: number | null;
   /** 任务填报实际工时合计（小时） */
@@ -1454,6 +1481,7 @@ export interface AnalyticsRatingCount {
 
 export interface AnalyticsDashboardResult {
   kpi: AnalyticsKpi;
+  demandHours: AnalyticsDemandHours[];
   /** 评分分布（1-10 各档计数，含 0 计档） */
   ratingDistribution: AnalyticsRatingCount[];
   assigneeStats: AnalyticsAssigneeStat[];
@@ -1472,6 +1500,7 @@ export const API_PATHS = {
   demandResubmit: (id: string) => `/api/demands/${id}/resubmit`,
   demandCancel: (id: string) => `/api/demands/${id}/cancel`,
   demandEvaluate: (id: string) => `/api/demands/${id}/evaluate`,
+  demandPlan: (id: string) => `/api/demands/${id}/plan`,
   demandAccept: (id: string) => `/api/demands/${id}/accept`,
   demandRate: (id: string) => `/api/demands/${id}/rate`,
   demandClosureMaterials: (id: string) => `/api/demands/${id}/materials`,

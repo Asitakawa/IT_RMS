@@ -33,4 +33,9 @@ const MainApp = () => {
   );
 };
 
-createRoot(document.getElementById('root')!).render(<MainApp />);
+// 妙搭预览同步代码时可能在同一文档重复加载入口。复用对应容器的根，避免两棵树互相移除节点。
+const container = document.getElementById('root') as HTMLElement & {
+  __gateRoot?: ReturnType<typeof createRoot>;
+};
+const root = (container.__gateRoot ??= createRoot(container));
+root.render(<MainApp />);

@@ -5,6 +5,7 @@ import {
   Get,
   Param,
   ParseUUIDPipe,
+  Patch,
   Post,
   Put,
   Query,
@@ -48,6 +49,7 @@ import {
   ResubmitDto,
   SaveClosureMaterialsDto,
   UpdateDemandDto,
+  UpdateDemandPlanDto,
 } from './demands.dto';
 import { DemandsService } from './demands.service';
 import { RecycleBinQueryDto } from './demand-recycle-bin.dto';
@@ -198,6 +200,15 @@ export class DemandsController {
       dto,
       `https://${req.hostname}`,
     );
+  }
+
+  @Patch(':id/plan')
+  async updatePlan(
+    @Req() req: Request,
+    @Param('id', new ParseUUIDPipe()) id: string,
+    @Body() dto: UpdateDemandPlanDto,
+  ): Promise<{ id: string }> {
+    return this.demandsService.updatePlan(await this.buildViewer(req), id, dto);
   }
 
   @Put(':id/materials')
