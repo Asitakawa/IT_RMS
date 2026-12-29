@@ -287,7 +287,7 @@ export const UpdateProgressDialog = ({
                       <span className="text-[13px] text-muted-foreground">小时</span>
                       {typeof estimatedWorkload === 'number' ? (
                         <span className="tnum rounded-sm bg-primary/10 px-2 py-1 text-[12px] font-medium text-violet">
-                          整单预期工时 {estimatedWorkload} 小时
+                          预期工时 {estimatedWorkload} 小时
                         </span>
                       ) : null}
                       {execution.planEnd ? (
@@ -296,9 +296,6 @@ export const UpdateProgressDialog = ({
                         </span>
                       ) : null}
                     </div>
-                    <p className="text-xs leading-5 text-muted-foreground">
-                      仅填写本人本次实际投入，不含等待时间、他人投入和已填报的上轮工时。
-                    </p>
                     <FormMessage />
                   </FormItem>
                 )}

@@ -189,7 +189,7 @@ const DepartmentDialog = ({
                 control={form.control}
                 name="name"
                 render={({ field }) => (
-                  <FormItem className="min-w-0 flex-[1_1_180px]">
+                  <FormItem className="min-w-[180px] flex-1">
                     <FormLabel>
                       部门名称{' '}
                       <span aria-hidden="true" className="text-destructive">
@@ -248,7 +248,7 @@ const DepartmentDialog = ({
               render={({ field }) => (
                 <FormItem>
                   <FormLabel>部门负责人</FormLabel>
-                  <div className="flex min-w-0 flex-wrap items-center gap-2">
+                  <div className="flex items-center gap-2">
                     <div className="min-w-0 flex-1">
                       <UserSelect
                         value={field.value ?? null}
@@ -385,7 +385,7 @@ const DepartmentLeaderCell = ({ node }: { node: DepartmentNode }) => {
     );
   }
   return (
-    <span className="flex min-w-0 max-w-full flex-wrap items-center gap-1.5 [overflow-wrap:anywhere]">
+    <span className="flex items-center gap-1.5">
       <UserDisplay value={[node.leaderUserId]} size="small" />
       {node.leaderEnabled === false ? (
         <span className="text-[11px] text-muted-foreground">（停用）</span>
@@ -476,7 +476,7 @@ const DepartmentTab = () => {
         title="部门列表"
         description="部门用于需求提交的部门下拉与一级审批人匹配；大类下可挂小类，最多两级；负责人在新增 / 编辑弹窗中设置。"
         action={
-          <div className="flex min-w-0 flex-wrap items-center gap-2">
+          <div className="flex items-center gap-2">
             <Button variant="outline" onClick={() => setSyncOpen(true)}>
               <CloudDownload className="size-4" aria-hidden="true" />
               从飞书同步
@@ -500,7 +500,7 @@ const DepartmentTab = () => {
           <ul className="divide-y">
             {tree.map((root: DepartmentTreeNode) => (
               <li key={root.id}>
-                <div className="flex flex-wrap items-center gap-x-2 gap-y-2 px-3 py-3 transition-colors @lg/section:gap-x-3 @lg/section:px-5 hover:bg-accent/60">
+                <div className="flex flex-wrap items-center gap-3 px-5 py-3.5 transition-colors hover:bg-accent/60">
                   {root.children.length > 0 ? (
                     <Button
                       size="icon"
@@ -523,7 +523,7 @@ const DepartmentTab = () => {
                   <span className="tnum flex size-7 shrink-0 items-center justify-center rounded-[4px] bg-primary/10 text-[12px] font-semibold text-violet">
                     {root.sortOrder}
                   </span>
-                  <span className="min-w-0 flex-[1_1_9rem] text-[13px] font-semibold [overflow-wrap:anywhere]">
+                  <span className="min-w-0 flex-1 truncate text-[13px] font-semibold">
                     {root.name}
                   </span>
                   <DepartmentLeaderCell node={root} />
@@ -533,7 +533,7 @@ const DepartmentTab = () => {
                     </span>
                   ) : null}
                   {root.enabled ? null : <DisabledBadge />}
-                  <div className="ml-auto flex min-w-0 flex-wrap items-center gap-1 @max-lg/section:[&_button]:gap-1 @max-lg/section:[&_button]:px-2">
+                  <div className="flex items-center gap-1">
                     <Button
                       size="sm"
                       variant="ghost"
@@ -566,7 +566,7 @@ const DepartmentTab = () => {
                   ? root.children.map((child: DepartmentNode) => (
                   <div
                     key={child.id}
-                    className="flex flex-wrap items-center gap-2 bg-muted/40 py-3 pl-5 pr-3 transition-colors @lg/section:gap-3 @lg/section:pl-12 @lg/section:pr-5 hover:bg-accent/60"
+                    className="flex flex-wrap items-center gap-3 bg-muted/40 py-3 pl-12 pr-5 transition-colors hover:bg-accent/60"
                   >
                     <CornerDownRight
                       className="size-3.5 shrink-0 text-muted-foreground"
@@ -575,12 +575,12 @@ const DepartmentTab = () => {
                     <span className="tnum flex size-7 shrink-0 items-center justify-center rounded-[4px] bg-secondary text-[12px] text-muted-foreground">
                       {child.sortOrder}
                     </span>
-                    <span className="min-w-0 flex-[1_1_8rem] text-[13px] [overflow-wrap:anywhere]">
+                    <span className="min-w-0 flex-1 truncate text-[13px]">
                       {child.name}
                     </span>
                     <DepartmentLeaderCell node={child} />
                     {child.enabled ? null : <DisabledBadge />}
-                    <div className="ml-auto flex min-w-0 flex-wrap items-center gap-1 @max-lg/section:[&_button]:gap-1 @max-lg/section:[&_button]:px-2">
+                    <div className="flex items-center gap-1">
                       <Button
                         size="sm"
                         variant="ghost"

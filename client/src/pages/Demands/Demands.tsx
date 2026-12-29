@@ -1,5 +1,4 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { useIsMobile } from '@/hooks/use-mobile';
 import type { Key, MouseEvent as ReactMouseEvent } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { useQueries } from '@tanstack/react-query';
@@ -75,7 +74,7 @@ interface DeleteTarget {
   description: string;
 }
 
-/** 各状态每页至多 100 条，归档池沿用普通列表的每页条数。 */
+/** 需求池一次最多取多少条（池内按状态合并多路查询，不做服务端分页） */
 const POOL_PAGE_SIZE = 100;
 
 /** 池 preset 同名映射 mineStage（阶段池=该阶段需要我操作的需求） */
@@ -172,23 +171,15 @@ const Demands: React.FC<DemandsProps> = ({ perspective = 'mine', preset }) => {
     return next;
   }, [filters, perspective, pool, preset]);
 
-  const initialQueries = useMemo<DemandListQuery[]>(() => {
-    if (!pool) return [baseQuery];
-    if (!poolStatuses) return [{ ...baseQuery, page: 1 }];
+  const queryList = useMemo<DemandListQuery[]>(() => {
+    if (!poolStatuses) return [baseQuery];
     return poolStatuses.map((status: DemandStatus) => ({
       ...baseQuery,
       page: 1,
       pageSize: POOL_PAGE_SIZE,
       status,
     }));
-  }, [baseQuery, pool, poolStatuses]);
-
-  // 按当前筛选隔离已展开页，切换池或筛选时首帧就只查询首页。
-  const [expanded, setExpanded] = useState<{
-    initial: DemandListQuery[];
-    pages: DemandListQuery[];
-  } | null>(null);
-  const queryList = expanded?.initial === initialQueries ? expanded.pages : initialQueries;
+  }, [baseQuery, poolStatuses]);
 
   const results = useQueries({
     queries: queryList.map((query: DemandListQuery) => ({
@@ -197,7 +188,6 @@ const Demands: React.FC<DemandsProps> = ({ perspective = 'mine', preset }) => {
     })),
   });
 
-  const failed = results.filter((result) => result.isError);
   const isLoading: boolean = results.some((result) => result.isLoading);
   const isFetching: boolean = results.some((result) => result.isFetching);
   const viewerIsAdmin: boolean = results.some(
@@ -206,7 +196,7 @@ const Demands: React.FC<DemandsProps> = ({ perspective = 'mine', preset }) => {
 
   /** 池视角下多路状态查询合并去重，按提交时间倒序 */
   const items: DemandSummary[] = useMemo(() => {
-    if (!pool) return results[0]?.data?.items ?? [];
+    if (!poolStatuses) return results[0]?.data?.items ?? [];
     const merged = new Map<string, DemandSummary>();
     results.forEach((result) => {
       (result.data?.items ?? []).forEach((item: DemandSummary) => {
@@ -216,21 +206,11 @@ const Demands: React.FC<DemandsProps> = ({ perspective = 'mine', preset }) => {
     return [...merged.values()].sort((first: DemandSummary, second: DemandSummary) =>
       first.createdAt < second.createdAt ? 1 : first.createdAt > second.createdAt ? -1 : 0,
     );
-  }, [results, pool]);
+  }, [results, poolStatuses]);
 
-  // 每页都携带本状态的总数，只取该状态最后一页。审批池两种状态可各自到达末页。
-  const lastPage = new Map<DemandStatus | undefined, number>();
-  queryList.forEach((query, index) => lastPage.set(query.status, index));
-  let total = 0;
-  const nextPages: DemandListQuery[] = [];
-  for (const index of lastPage.values()) {
-    const page = results[index]?.data;
-    if (!page) continue;
-    total += page.total;
-    if (pool && page.page * page.pageSize < page.total) {
-      nextPages.push({ ...queryList[index], page: page.page + 1 });
-    }
-  }
+  const total: number = poolStatuses
+    ? results.reduce((sum, result) => sum + (result.data?.total ?? 0), 0)
+    : results[0]?.data?.total ?? 0;
 
   const [keywordInput, setKeywordInput] = useState<string>(filters.keyword);
   const [selectedRowKeys, setSelectedRowKeys] = useState<string[]>([]);
@@ -241,7 +221,6 @@ const Demands: React.FC<DemandsProps> = ({ perspective = 'mine', preset }) => {
   const [editingId, setEditingId] = useState<string | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<DeleteTarget | null>(null);
   const [archiveTarget, setArchiveTarget] = useState<DemandSummary | null>(null);
-  const isMobile = useIsMobile();
   const [isCompact, setIsCompact] = useState<boolean>(
     () => typeof window !== 'undefined' && window.matchMedia(COMPACT_QUERY).matches,
   );
@@ -265,7 +244,6 @@ const Demands: React.FC<DemandsProps> = ({ perspective = 'mine', preset }) => {
   useEffect(() => {
     setSelectedRowKeys([]);
     setCcTargets([]);
-    setExpanded(null);
   }, [preset, perspective, searchParams]);
 
   useEffect(() => {
@@ -408,21 +386,16 @@ const Demands: React.FC<DemandsProps> = ({ perspective = 'mine', preset }) => {
   const columns = useMemo<TableColumnsType<DemandSummary>>(
     () => [
       {
-        title: isMobile ? '需求 / 编号' : '编号',
+        title: '编号',
         dataIndex: 'demandNo',
         key: 'demandNo',
-        width: isMobile ? 236 : 150,
-        fixed: isMobile ? undefined : 'left',
+        width: 150,
+        fixed: 'left',
         render: (demandNo: string, record: DemandSummary) => (
           <Link
             to={perspective === 'all' ? `/manage/demands/${record.id}` : `/demands/${record.id}`}
-            className="flex min-w-0 flex-col gap-0.5"
+            className="flex flex-col gap-0.5"
           >
-            {isMobile && (
-              <span className="line-clamp-2 whitespace-normal text-sm font-medium [overflow-wrap:anywhere]">
-                {record.title}
-              </span>
-            )}
             <span className="tnum text-[13px] font-medium text-violet transition-colors hover:underline">
               {demandNo}
             </span>
@@ -581,7 +554,7 @@ const Demands: React.FC<DemandsProps> = ({ perspective = 'mine', preset }) => {
         title: '操作',
         key: 'actions',
         width: 168,
-        fixed: isMobile ? undefined : 'right',
+        fixed: 'right',
         render: (_: unknown, record: DemandSummary) => {
           const showArchive: boolean =
             record.canArchive && !record.archived && perspective === 'all';
@@ -596,7 +569,7 @@ const Demands: React.FC<DemandsProps> = ({ perspective = 'mine', preset }) => {
             return <span className="text-[13px] text-muted-foreground">—</span>;
           }
           return (
-            <div className="flex flex-wrap items-center gap-1">
+            <div className="flex items-center gap-1">
               {showArchive ? (
                 <Button
                   type="button"
@@ -667,24 +640,18 @@ const Demands: React.FC<DemandsProps> = ({ perspective = 'mine', preset }) => {
         },
       },
     ],
-    [handleRequestDelete, handleUnarchive, viewerIsAdmin, perspective, preset, isMobile],
+    [handleRequestDelete, handleUnarchive, viewerIsAdmin, perspective, preset],
   );
 
   /** 池页面列少且关键（评估人/执行人等），窄视口不做隐藏，仅台账收敛低优先列 */
   const visibleColumns: TableColumnsType<DemandSummary> = useMemo(
-    () => {
-      const visible = isCompact && !pool
-        ? columns.filter((column) => !COMPACT_HIDDEN_COLUMN_KEYS.includes(String(column.key)))
-        : columns;
-      if (!isMobile) return visible;
-      // 窄屏把标题并入编号列，并将状态和操作放在其后，保留各池的人员列。
-      return [
-        ...visible.filter((col) => col.key === 'demandNo' || col.key === 'status'),
-        ...visible.filter((col) => col.key === 'actions'),
-        ...visible.filter((col) => !['demandNo', 'title', 'status', 'actions'].includes(String(col.key))),
-      ];
-    },
-    [columns, isCompact, isMobile, pool],
+    () =>
+      isCompact && !pool
+        ? columns.filter(
+            (column) => !COMPACT_HIDDEN_COLUMN_KEYS.includes(String(column.key)),
+          )
+        : columns,
+    [columns, isCompact, pool],
   );
 
   return (
@@ -768,40 +735,17 @@ const Demands: React.FC<DemandsProps> = ({ perspective = 'mine', preset }) => {
               </span>
             ))}
           </div>
-          <span className="tnum" aria-live="polite">
-            {failed.length || isLoading
-              ? `已显示 ${items.length} 项`
-              : nextPages.length
-                ? `已显示 ${items.length} / ${total} 项`
-                : `共 ${items.length} 项`}
+          <span className="tnum">
+            共 {total} 项
+            {total > items.length
+              ? `（按提交时间展示最近 ${items.length} 项）`
+              : ''}
           </span>
         </div>
       ) : null}
 
-      {failed.length > 0 && (
-        <div role="alert" className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-destructive/30 bg-card p-4 text-sm">
-          <div className="min-w-0 flex-1 basis-48 [overflow-wrap:anywhere]">
-            <p className="font-medium text-destructive">
-              {items.length ? '部分需求加载失败，当前列表可能不完整' : '需求加载失败'}
-            </p>
-            <p className="mt-1 text-xs text-muted-foreground">
-              {extractApiErrorMessage(failed[0].error, '请稍后重试')}
-            </p>
-          </div>
-          <Button type="button" size="sm" variant="outline" disabled={isFetching}
-            onClick={() => failed.forEach((result) => { void result.refetch(); })}>
-            {isFetching ? '正在重试…' : '重试'}
-          </Button>
-        </div>
-      )}
-
       <Card>
-        <CardContent className="min-w-0 overflow-hidden rounded-lg p-0">
-          {isMobile && items.length > 0 && (
-            <p className="border-b px-3 py-2 text-xs text-muted-foreground">
-              左右滑动查看状态、操作和更多字段
-            </p>
-          )}
+        <CardContent className="overflow-hidden p-0">
           <Table<DemandSummary>
             columns={visibleColumns}
             dataSource={items}
@@ -832,8 +776,6 @@ const Demands: React.FC<DemandsProps> = ({ perspective = 'mine', preset }) => {
                     current: filters.page,
                     pageSize: filters.pageSize,
                     total,
-                    showLessItems: true,
-                    responsive: true,
                     showSizeChanger: true,
                     showTotal: (count: number) => (
                       <span className="tnum">共 {count} 条</span>
@@ -855,11 +797,7 @@ const Demands: React.FC<DemandsProps> = ({ perspective = 'mine', preset }) => {
               className: 'cursor-pointer',
             })}
             locale={{
-              emptyText: failed.length > 0 ? (
-                <p className="py-8 text-sm text-muted-foreground">加载未完成，请重试</p>
-              ) : isLoading ? (
-                <p className="py-8 text-sm text-muted-foreground">正在加载需求…</p>
-              ) : (
+              emptyText: (
                 <Empty className="py-12">
                   <EmptyHeader>
                     <EmptyMedia variant="icon">
@@ -885,14 +823,6 @@ const Demands: React.FC<DemandsProps> = ({ perspective = 'mine', preset }) => {
               ),
             }}
           />
-          {pool && !failed.length && nextPages.length > 0 && (
-            <div className="flex justify-center border-t p-3">
-              <Button type="button" variant="outline" size="sm" disabled={isFetching}
-                onClick={() => setExpanded({ initial: initialQueries, pages: [...queryList, ...nextPages] })}>
-                {isFetching ? '正在加载…' : '加载更多需求'}
-              </Button>
-            </div>
-          )}
         </CardContent>
       </Card>
 

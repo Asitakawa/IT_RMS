@@ -18,7 +18,6 @@ import ManageDashboard from './pages/ManageDashboard/ManageDashboard';
 import RecycleBin from './pages/RecycleBin/RecycleBin';
 import SopPage from './pages/Sop/SopPage';
 
-const Assets = lazy(() => import('./pages/Assets/Assets'));
 const IntroPage = lazy(() => import('./pages/Intro/IntroPage'));
 const CcInbox = lazy(() => import('./pages/CcInbox/CcInbox'));
 
@@ -42,7 +41,6 @@ const RoutesComponent = () => {
         <Route path="demands/:id" element={<DemandDetail />} />
         <Route path="gantt" element={<Gantt perspective="mine" />} />
         <Route path="approvals" element={<Approvals />} />
-        <Route path="assets/*" element={page(<Assets />)} />
         <Route path="ccs" element={page(<CcInbox />)} />
         <Route path="help" element={<Navigate to="/" replace />} />
       </Route>
@@ -60,7 +58,6 @@ const RoutesComponent = () => {
         <Route path="archived" element={<Demands perspective="all" preset="archived" />} />
         <Route path="gantt" element={<Gantt perspective="all" />} />
         <Route path="analytics" element={<Analytics />} />
-        <Route path="assets/*" element={page(<Assets manage />)} />
         <Route path="admin" element={<Admin />} />
         <Route path="help" element={<Navigate to="/manage" replace />} />
       </Route>

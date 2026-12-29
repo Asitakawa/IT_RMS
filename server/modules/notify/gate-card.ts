@@ -4,7 +4,7 @@ const previewHost = process.env.APP_PREVIEW_HOST?.trim();
 const appPath = process.env.APP_BASE_PATH?.trim() || '/';
 
 export function detailUrl({ origin, linkPath }: DemandNotificationParams): string | null {
-  if (!origin || !linkPath || !/^\/(?:todos|approvals|ccs|demands|(?:(?:manage\/)?demands|assets)\/[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12})?$/iu.test(linkPath)) return null;
+  if (!origin || !linkPath || !/^\/(?:todos|approvals|ccs|demands|(?:manage\/)?demands\/[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12})?$/iu.test(linkPath)) return null;
   try {
     const site = new URL(origin);
     if (site.protocol !== 'https:' || site.username || site.password || site.port) return null;
@@ -88,7 +88,7 @@ export function buildGateCard(key: CardKey, params: DemandNotificationParams) {
   const url = detailUrl(params);
   if (url) {
     const label = params.linkPath === '/ccs' ? '打开抄送我' :
-      key === 'asset_progress' ? '查看资产申请' : daily ? '查看全部待办' : params.linkPath === '/' ? '打开登机口' : '查看需求详情';
+      daily ? '查看全部待办' : params.linkPath === '/' ? '打开登机口' : '查看需求详情';
     elements.push({ tag: 'action', actions: [button(label, url, 'primary')] });
   }
   if (!elements.length) elements.push(row('请在登机口查看最新进展。'));

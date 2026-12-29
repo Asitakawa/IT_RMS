@@ -1,10 +1,10 @@
 import { Module } from '@nestjs/common';
 import { AnalyticsController } from './analytics.controller';
 import { AnalyticsService } from './analytics.service';
-import { AdminConfigModule } from '../admin-config/admin-config.module';
+import { RoleManagerModule } from '../role-manager/role-manager.module';
 
 @Module({
-  imports: [AdminConfigModule],
+  imports: [RoleManagerModule],
   controllers: [AnalyticsController],
   providers: [AnalyticsService],
 })

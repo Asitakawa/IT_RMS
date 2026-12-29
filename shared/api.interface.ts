@@ -1331,8 +1331,6 @@ export interface AssignExecutionRequest {
   /** ISO 日期 yyyy-MM-dd，可空 */
   planStart?: string | null;
   planEnd?: string | null;
-  /** 整单预期投入（小时）。未传时保留原值。 */
-  estimatedWorkload?: number;
   estimatedWorkdays?: number | null;
 }
 
@@ -1369,7 +1367,7 @@ export const ANALYTICS_SCOPES = ['mine', 'all'] as const;
 export type AnalyticsScope = (typeof ANALYTICS_SCOPES)[number];
 export const ANALYTICS_SCOPE_LABELS: Record<AnalyticsScope, string> = {
   mine: '只看自己',
-  all: '全团队',
+  all: '部门全量',
 };
 
 export interface AnalyticsDashboardQuery {
@@ -1390,11 +1388,11 @@ export interface AnalyticsKpi {
   averageRating: number | null;
   /** 已评分数（评分覆盖率分母用） */
   ratedCount: number;
-  /** 已验收且工时完整的同批需求，个人按执行人数分摊预期工时 */
+  /** 预期工时合计（小时）：all=窗口内已填预估的需求合计（不限状态）；mine=名下任务涉及需求（去重）合计 */
   estimatedWorkloadTotal: number;
-  /** 同批需求实际工时，按人累计含返工 */
+  /** 实际工时合计（小时）：all=已验收（closed）需求全部任务填报合计；mine=名下任务填报合计（不限需求状态） */
   actualWorkloadTotal: number;
-  /** 旧字段保留为 null，派单余量按具体截止日另算 */
+  /** 空余工时（小时）：统计窗口工作日数×8×人数−实际工时，可为负；all 口径人数=角色管理（super_admin∪admin）成员去重数，mine=1；窗口起止日不全或人数不可得时为 null */
   spareWorkload: number | null;
 }
 
@@ -1412,8 +1410,8 @@ export interface AnalyticsAssigneeStat {
   estimatedWorkload: number;
   /** 已完成任务的平均填报工时（小时），无完成任务为 null */
   avgWorkHours: number | null;
-  /** 区间创建且已完成的任务已填报的工时合计。无填报为 null，填报为零时保留 0。 */
-  actualWorkload: number | null;
+  /** 任务填报实际工时合计（小时） */
+  actualWorkload: number;
 }
 
 export interface AnalyticsDepartmentStat {
@@ -1455,7 +1453,6 @@ export interface AnalyticsRatingCount {
 }
 
 export interface AnalyticsDashboardResult {
-  effort: import('./workload').EffortReport;
   kpi: AnalyticsKpi;
   /** 评分分布（1-10 各档计数，含 0 计档） */
   ratingDistribution: AnalyticsRatingCount[];
@@ -1529,5 +1526,4 @@ export const API_PATHS = {
   roleManagerRoles: '/api/role-manager/roles',
   roleManagerMembers: (bizID: string) => `/api/role-manager/roles/${bizID}/members`,
   analyticsDashboard: '/api/analytics/dashboard',
-  analyticsDispatch: '/api/analytics/dispatch',
 } as const;

@@ -363,19 +363,19 @@ const ExecutionAssigneeTab = () => {
                   key={rule.id}
                   className="flex flex-wrap items-center gap-3 px-5 py-3.5 transition-colors hover:bg-accent/60"
                 >
-                  <div className="min-w-0 flex-[1_1_13rem]">
+                  <div className="min-w-0 flex-1">
                     <div className="flex flex-wrap items-center gap-2">
                       {rule.categoryId === null ? (
                         <span className="rounded-[4px] bg-primary/10 px-1.5 py-0.5 text-[11px] font-semibold text-violet">
                           全部分类
                         </span>
                       ) : (
-                        <p className="min-w-0 text-[13px] font-semibold [overflow-wrap:anywhere]">
+                        <p className="truncate text-[13px] font-semibold">
                           {categoryLabel}
                         </p>
                       )}
                     </div>
-                    <div className="mt-1 flex min-w-0 flex-wrap items-center gap-2 text-[12px] text-muted-foreground">
+                    <div className="mt-1 flex items-center gap-2 text-[12px] text-muted-foreground">
                       <span>执行人</span>
                       <UserDisplay value={[rule.assigneeId]} size="small" />
                     </div>
@@ -393,7 +393,7 @@ const ExecutionAssigneeTab = () => {
                       aria-label={`启用 ${categoryLabel} 的执行人划分`}
                     />
                   </div>
-                  <div className="ml-auto flex flex-wrap items-center gap-1 @max-lg/section:[&_button]:gap-1 @max-lg/section:[&_button]:px-2">
+                  <div className="flex items-center gap-1">
                     <Button
                       size="sm"
                       variant="ghost"

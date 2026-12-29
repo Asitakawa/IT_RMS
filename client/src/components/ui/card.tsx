@@ -9,7 +9,7 @@ const Card = React.forwardRef<
   <div
     ref={ref}
     className={cn(
-      "min-w-0 rounded-lg border border-border/80 bg-card text-card-foreground shadow-sm transition-[border-color,box-shadow] duration-200 hover:border-border [a:hover>&]:border-primary/30 [a:hover>&]:shadow-md",
+      "rounded-lg border border-transparent bg-card text-card-foreground shadow-sm transition-[transform,border-color,box-shadow] duration-200 hover:-translate-y-0.5 hover:border-border",
       className
     )}
     {...props}
@@ -79,3 +79,4 @@ CardFooter.displayName = "CardFooter"
 export {
   Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle
 };
+

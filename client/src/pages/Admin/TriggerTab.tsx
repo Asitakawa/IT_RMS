@@ -61,10 +61,10 @@ interface TriggerRowProps {
 
 const TriggerRow = ({ item, enabled, busy, onToggle }: TriggerRowProps) => (
   <li className="flex flex-wrap items-start justify-between gap-4 px-5 py-3.5 transition-colors hover:bg-muted/40">
-    <div className="min-w-0 flex-[1_1_15rem]">
+    <div className="min-w-0 flex-1">
       <div className="flex flex-wrap items-center gap-2">
         <span className="text-[14px] font-medium break-words">{item.name}</span>
-        <span className="tnum min-w-0 break-all rounded-sm bg-muted px-1.5 py-0.5 text-[11px] text-muted-foreground">
+        <span className="tnum rounded-sm bg-muted px-1.5 py-0.5 text-[11px] text-muted-foreground">
           {item.triggerKey}
         </span>
       </div>

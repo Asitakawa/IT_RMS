@@ -2389,21 +2389,12 @@ export class DemandsService {  private readonly logger = new Logger(DemandsServi
       }
     }
 
-    const planStart = dto.planStart ?? todayIsoDate();
     const planEnd: string | null = dto.planEnd ?? existing.plannedLaunchDate ?? null;
-    if (planEnd !== null && planEnd < planStart) {
-      throw new BadRequestException(
-        dto.planEnd ? '计划结束日期不能早于开始日期' : '原上线日早于开始日期，请重新选择计划结束日期',
-      );
-    }
 
     await this.db.transaction(async (tx): Promise<void> => {
       const updated = await tx
         .update(demands)
-        .set({
-          status: 'in_progress',
-          ...(dto.estimatedWorkload != null ? { estimatedWorkload: dto.estimatedWorkload } : {}),
-        })
+        .set({ status: 'in_progress' })
         .where(
           and(
             eq(demands.id, id),
@@ -2419,7 +2410,7 @@ export class DemandsService {  private readonly logger = new Logger(DemandsServi
         demandId: id,
         taskTitle: dto.taskTitle,
         assignee: dto.assigneeId,
-        planStart,
+        planStart: dto.planStart ?? todayIsoDate(),
         planEnd,
         estimatedWorkdays: dto.estimatedWorkdays ?? null,
         status: 'pending',

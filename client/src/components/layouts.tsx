@@ -1,8 +1,7 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { NavLink, Outlet, Link, Navigate, useLocation } from 'react-router-dom';
 import {
   Archive,
-  Boxes,
   BarChart3,
   LayoutDashboard,
   ClipboardList,
@@ -79,23 +78,6 @@ const AppShell = ({ navItems, primaryAction, footerLink }: AppShellProps) => {
     () => localStorage.getItem('sidebar-collapsed') === '1'
   );
   const location = useLocation();
-  const mobileNav = useRef<HTMLElement>(null);
-  useEffect(() => {
-    const nav = mobileNav.current;
-    if (!nav) return;
-    const alignActive = () => {
-      const active = nav.querySelector<HTMLElement>('a[aria-current="page"]');
-      if (!active || !nav.clientWidth) return;
-      const left = active.offsetLeft;
-      if (left < nav.scrollLeft || left + active.offsetWidth > nav.scrollLeft + nav.clientWidth) {
-        nav.scrollLeft = Math.max(0, left - (nav.clientWidth - active.offsetWidth) / 2);
-      }
-    };
-    alignActive();
-    const resize = new ResizeObserver(alignActive);
-    resize.observe(nav);
-    return () => resize.disconnect();
-  }, [location.pathname]);
   const [closedGroups, setClosedGroups] = useState<Record<string, boolean>>({});
 
   useEffect(() => {
@@ -108,8 +90,6 @@ const AppShell = ({ navItems, primaryAction, footerLink }: AppShellProps) => {
     return (
       <NavLink
         key={item.to}
-        title={!mobile && collapsed ? item.label : undefined}
-        aria-label={!mobile && collapsed ? item.label : undefined}
         to={item.to}
         end={item.end}
         className={({ isActive }) =>
@@ -119,7 +99,7 @@ const AppShell = ({ navItems, primaryAction, footerLink }: AppShellProps) => {
               ? 'shrink-0 gap-1.5 px-3 py-1.5 text-[13px]'
               : cn('py-2', collapsed ? 'justify-center px-2' : 'gap-3 px-3'),
             isActive
-              ? 'bg-primary/10 text-violet font-semibold [&_svg]:text-violet'
+              ? 'bg-primary/10 text-foreground font-semibold [&_svg]:text-violet'
               : 'text-muted-foreground hover:bg-accent hover:text-foreground'
           )
         }
@@ -136,7 +116,7 @@ const AppShell = ({ navItems, primaryAction, footerLink }: AppShellProps) => {
           />
         )}
         {mobile ? item.label : !collapsed && item.label}
-        {showBadge && (mobile || !collapsed) ? (
+        {showBadge && !collapsed ? (
           <span className={cn(NAV_BADGE_PILL, mobile ? 'ml-1' : 'ml-auto')}>
             {formatNavBadge(badge)}
           </span>
@@ -193,8 +173,6 @@ const AppShell = ({ navItems, primaryAction, footerLink }: AppShellProps) => {
     if (!footerLink) return null;
     const link = (
       <NavLink
-        title={!mobile && collapsed ? footerLink.label : undefined}
-        aria-label={!mobile && collapsed ? footerLink.label : undefined}
         to={footerLink.to}
         onClick={footerLink.onClick}
         className={({ isActive }) =>
@@ -204,7 +182,7 @@ const AppShell = ({ navItems, primaryAction, footerLink }: AppShellProps) => {
               ? 'shrink-0 gap-1.5 text-[13px]'
               : cn('py-2', collapsed ? 'justify-center px-2' : 'gap-3 px-3'),
             isActive
-              ? 'bg-primary/10 text-violet font-semibold [&_svg]:text-violet'
+              ? 'bg-primary/10 text-foreground font-semibold [&_svg]:text-violet'
               : 'text-muted-foreground hover:bg-accent hover:text-foreground'
           )
         }
@@ -232,11 +210,11 @@ const AppShell = ({ navItems, primaryAction, footerLink }: AppShellProps) => {
   };
 
   return (
-    <div className="flex h-dvh overflow-hidden bg-background">
+    <div className="flex h-screen overflow-hidden bg-background">
       <aside
         className={cn(
           'hidden md:flex shrink-0 flex-col bg-sidebar text-sidebar-foreground border-r border-border motion-safe:transition-[width] motion-safe:duration-200',
-          collapsed ? 'w-[68px]' : 'w-48 lg:w-56'
+          collapsed ? 'w-[68px]' : 'w-60'
         )}
       >
         <div
@@ -280,7 +258,7 @@ const AppShell = ({ navItems, primaryAction, footerLink }: AppShellProps) => {
         )}
 
         <nav
-          className="min-h-0 flex-1 px-3 py-2 space-y-1 overflow-y-auto"
+          className="flex-1 px-3 py-2 space-y-1 overflow-y-auto"
           data-tour="sidebar-nav"
         >
           {navItems.map((item) =>
@@ -342,19 +320,21 @@ const AppShell = ({ navItems, primaryAction, footerLink }: AppShellProps) => {
 
         <div className="flex md:hidden items-stretch border-b border-border bg-card">
           <nav
-            ref={mobileNav}
-            aria-label="页面导航"
             data-tour="mobile-nav"
-            className="relative flex min-w-0 flex-1 items-center gap-1 overflow-x-auto overscroll-x-contain px-3 py-2 [scrollbar-width:thin]"
+            className="relative flex min-w-0 flex-1 items-center gap-1 overflow-x-auto px-3 py-2"
           >
             {navItems.map((item) =>
               item.children ? renderNavGroup(item, true) : renderNavLink(item, true)
             )}
+            <div
+              aria-hidden="true"
+              className="pointer-events-none absolute inset-y-0 right-0 w-10 bg-gradient-to-l from-card to-transparent"
+            />
           </nav>
           {renderFooterLink(true)}
         </div>
 
-        <main className="gate-content min-h-0 min-w-0 flex-1 overflow-y-auto">
+        <main className="flex-1 overflow-y-auto">
           <Outlet />
         </main>
       </div>
@@ -364,7 +344,6 @@ const AppShell = ({ navItems, primaryAction, footerLink }: AppShellProps) => {
 
 const USER_NAV: NavItem[] = [
   { to: '/', label: '概览', icon: LayoutDashboard, end: true },
-  { to: '/assets', label: '资产申请', icon: Boxes, end: false },
   { to: '/demands', label: '我的需求', icon: ClipboardList, end: false },
   { to: '/gantt', label: '甘特图', icon: CalendarRange, end: false },
   { to: '/approvals', label: '我的审批', icon: Stamp, end: false },
@@ -401,7 +380,6 @@ export const ManageLayout = () => {
   const { data: poolCounts } = usePoolCounts();
   const navItems: NavItem[] = [
     { to: '/manage', label: '管理概览', icon: LayoutDashboard, end: true },
-    { to: '/manage/assets', label: '资产申请池', icon: Boxes, end: false },
     { to: '/manage/demands', label: '需求台账', icon: ClipboardList, end: false },
     {
       to: '/manage/pipeline',

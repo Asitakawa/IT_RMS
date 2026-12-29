@@ -23,7 +23,6 @@ interface AttachmentUploaderProps {
   disabled?: boolean;
   /** 上传按钮旁提示文案，默认需求表单文案 */
   hint?: string;
-  onUploadingChange?: (uploading: boolean) => void;
 }
 
 const formatFileSize = (size: number): string => {
@@ -48,7 +47,6 @@ const AttachmentUploader: React.FC<AttachmentUploaderProps> = ({
   onChange,
   disabled = false,
   hint,
-  onUploadingChange,
 }) => {
   const inputRef = useRef<HTMLInputElement>(null);
   const [uploading, setUploading] = useState<boolean>(false);
@@ -80,7 +78,6 @@ const AttachmentUploader: React.FC<AttachmentUploaderProps> = ({
     }
 
     setUploading(true);
-    onUploadingChange?.(true);
     setProgress({ done: 0, total: files.length });
     const uploaded: Attachment[] = [];
     try {
@@ -106,7 +103,6 @@ const AttachmentUploader: React.FC<AttachmentUploaderProps> = ({
       toast.error(resolveUploadErrorMessage(error));
     } finally {
       setUploading(false);
-      onUploadingChange?.(false);
       setProgress({ done: 0, total: 0 });
       if (inputRef.current) {
         inputRef.current.value = '';

@@ -24,9 +24,9 @@ import TriggerTab from './TriggerTab';
 import QueueConfigTab from './QueueConfigTab';
 import DailyDigestTab from './DailyDigestTab';
 
-/** 窄屏按容器宽度均分，长标签无需横向滚动。 */
+/** tab 选中态：草绿浅底 + 可读绿文字 */
 const TAB_TRIGGER_CLASS =
-  'h-auto min-h-9 min-w-0 flex-none whitespace-normal rounded-sm px-2 text-[13px] text-muted-foreground hover:bg-accent data-[state=active]:bg-primary/10 data-[state=active]:font-semibold data-[state=active]:text-violet';
+  'flex-none rounded-sm px-3 text-muted-foreground hover:bg-accent data-[state=active]:bg-primary/10 data-[state=active]:font-semibold data-[state=active]:text-violet';
 
 /** 后台管理：管理员与超级管理员可访问，任命/干预仅超级管理员 */
 const Admin = () => {
@@ -87,8 +87,8 @@ const Admin = () => {
         </div>
       </header>
 
-      <Tabs defaultValue="departments" className="@container/admin mt-8 min-w-0 gap-4 [&>[role=tabpanel]]:min-w-0">
-        <TabsList className="grid h-auto w-full grid-cols-[repeat(auto-fit,minmax(min(100%,5.75rem),1fr))] items-stretch gap-1 rounded-sm border border-border bg-secondary p-1 @lg/admin:grid-cols-5 @min-[61rem]/admin:grid-flow-col @min-[61rem]/admin:auto-cols-fr @min-[61rem]/admin:grid-cols-none">
+      <Tabs defaultValue="departments" className="mt-8 gap-6">
+        <TabsList className="h-auto w-full flex-wrap justify-start gap-1 rounded-sm border border-border bg-secondary p-1 md:w-fit">
           <TabsTrigger value="departments" className={TAB_TRIGGER_CLASS}>
             部门架构
           </TabsTrigger>

@@ -63,9 +63,9 @@ export const BatchCcDialog = ({ demands, onClose, onComplete }: BatchCcDialogPro
           <DialogTitle>批量抄送需求</DialogTitle>
           <DialogDescription>已选择 {demands.length} 条需求，收件人可查看这些需求的详情。</DialogDescription>
         </DialogHeader>
-        <ul className="max-h-40 min-w-0 divide-y divide-border overflow-y-auto overscroll-contain rounded-md border border-border px-3 text-sm">
+        <ul className="max-h-40 divide-y divide-border overflow-y-auto rounded-md border border-border px-3 text-sm">
           {demands.map(demand => (
-            <li key={demand.id} className="py-2 [overflow-wrap:anywhere]">
+            <li key={demand.id} className="break-words py-2">
               <span className="mr-2 text-xs text-muted-foreground">{demand.demandNo}</span>
               {demand.title}
             </li>

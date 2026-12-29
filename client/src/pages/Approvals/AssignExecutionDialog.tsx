@@ -26,8 +26,7 @@ import {
 import { Input } from '@/components/ui/input';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { UserSelect } from '@/components/business-ui/user-select';
-import { DispatchPanel } from '../Analytics/DispatchPanel';
-import { useDemandDetail, useAssignExecution } from '@client/src/hooks/use-demands';
+import { useAssignExecution } from '@client/src/hooks/use-demands';
 import { extractApiErrorMessage } from '@client/src/utils/api-error';
 import type {
   AssignExecutionRequest,
@@ -49,17 +48,24 @@ const assignSchema = z
     assigneeId: z.string().min(1, '请选择执行人'),
     planStart: z.string(),
     planEnd: z.string(),
-    estimatedWorkload: z.string().trim(),
+    estimatedWorkdays: z.string().trim(),
   })
   .refine(
     (data) =>
-      data.estimatedWorkload.length === 0 ||
-      /^[1-9]\d{0,2}$/.test(data.estimatedWorkload),
-    { message: '预期工时需为 1–999 的整数', path: ['estimatedWorkload'] },
+      data.estimatedWorkdays.length === 0 ||
+      (/^\d+(\.\d+)?$/.test(data.estimatedWorkdays) &&
+        Number(data.estimatedWorkdays) > 0),
+    { message: '预估工作日需为大于 0 的数字', path: ['estimatedWorkdays'] },
+  )
+  .refine(
+    (data) =>
+      !data.planStart ||
+      !data.planEnd ||
+      dayjs(data.planEnd).isAfter(dayjs(data.planStart)),
+    { message: '计划结束日期需晚于开始日期', path: ['planEnd'] },
   );
 
 type AssignFormData = z.infer<typeof assignSchema>;
-const todayInBeijing = () => new Date(Date.now() + 8 * 3600_000).toISOString().slice(0, 10);
 
 /** 待分派需求补建执行任务：执行人 + 计划周期，提交后需求进入执行中 */
 const AssignExecutionDialog = ({
@@ -67,7 +73,6 @@ const AssignExecutionDialog = ({
   onClose,
 }: AssignExecutionDialogProps) => {
   const assign = useAssignExecution();
-  const { data: detail } = useDemandDetail(demand?.id);
   const isPending = assign.isPending;
   const [startOpen, setStartOpen] = useState<boolean>(false);
   const [endOpen, setEndOpen] = useState<boolean>(false);
@@ -79,7 +84,7 @@ const AssignExecutionDialog = ({
       assigneeId: '',
       planStart: '',
       planEnd: '',
-      estimatedWorkload: '',
+      estimatedWorkdays: '',
     },
   });
 
@@ -90,27 +95,21 @@ const AssignExecutionDialog = ({
     form.reset({
       taskTitle: demand.title,
       assigneeId: '',
-      planStart: todayInBeijing(),
+      planStart: dayjs().format('YYYY-MM-DD'),
       planEnd: '',
-      estimatedWorkload: '',
+      estimatedWorkdays: '',
     });
   }, [demand, form]);
 
-  const hoursInput = form.watch('estimatedWorkload');
-  const explicitEnd = form.watch('planEnd');
-  const plannedEnd = explicitEnd || detail?.plannedLaunchDate || null;
-  const plannedStart = form.watch('planStart') || todayInBeijing();
-  const invalidRange = plannedEnd !== null && plannedEnd < plannedStart;
-  const selected = form.watch('assigneeId');
   const onSubmit = form.handleSubmit(async (data: AssignFormData) => {
-    if (!demand || isPending || invalidRange) return;
-    const hours: string = data.estimatedWorkload.trim();
+    if (!demand || isPending) return;
+    const workdays: string = data.estimatedWorkdays.trim();
     const body: AssignExecutionRequest = {
       taskTitle: data.taskTitle.trim(),
       assigneeId: data.assigneeId,
-      planStart: plannedStart,
-      planEnd: plannedEnd,
-      estimatedWorkload: hours.length > 0 ? Number(hours) : undefined,
+      planStart: data.planStart.length > 0 ? data.planStart : null,
+      planEnd: data.planEnd.length > 0 ? data.planEnd : null,
+      estimatedWorkdays: workdays.length > 0 ? Number(workdays) : null,
     };
     try {
       await assign.mutateAsync({ id: demand.id, body });
@@ -132,7 +131,7 @@ const AssignExecutionDialog = ({
         }
       }}
     >
-      <DialogContent className="max-h-[90dvh] overflow-y-auto sm:max-w-xl">
+      <DialogContent className="max-w-lg">
         <DialogHeader>
           <DialogTitle>创建执行任务</DialogTitle>
           <DialogDescription>
@@ -192,7 +191,7 @@ const AssignExecutionDialog = ({
               )}
             />
 
-            <div className="grid min-w-0 grid-cols-1 gap-4 sm:grid-cols-2">
+            <div className="flex flex-wrap gap-4">
               <FormField
                 control={form.control}
                 name="planStart"
@@ -209,7 +208,7 @@ const AssignExecutionDialog = ({
                               className="min-w-0 flex-1 justify-start font-normal"
                             >
                               <CalendarIcon aria-hidden="true" />
-                              <span className="tnum min-w-0 truncate">
+                              <span className="tnum truncate">
                                 {field.value
                                   ? dayjs(field.value).format('YYYY-MM-DD')
                                   : '选择日期'}
@@ -265,7 +264,7 @@ const AssignExecutionDialog = ({
                               className="min-w-0 flex-1 justify-start font-normal"
                             >
                               <CalendarIcon aria-hidden="true" />
-                              <span className="tnum min-w-0 truncate">
+                              <span className="tnum truncate">
                                 {field.value
                                   ? dayjs(field.value).format('YYYY-MM-DD')
                                   : '选择日期'}
@@ -306,31 +305,19 @@ const AssignExecutionDialog = ({
               />
             </div>
 
-            {invalidRange ? (
-              <p className="text-sm text-destructive" role="alert">
-                {explicitEnd ? '计划结束日期不能早于开始日期。'
-                  : `原上线日 ${plannedEnd} 早于开始日期，请重新选择计划结束日期。`}
-              </p>
-            ) : !explicitEnd && plannedEnd ? (
-              <p className="text-xs text-muted-foreground">未选结束日，沿用原上线日 {plannedEnd}。</p>
-            ) : null}
-
             <FormField
               control={form.control}
-              name="estimatedWorkload"
+              name="estimatedWorkdays"
               render={({ field }) => (
                 <FormItem>
-                  <FormLabel>整单预期工时（小时）</FormLabel>
+                  <FormLabel>预估工作日</FormLabel>
                   <FormControl>
                     <Input
                       type="number"
-                      inputMode="numeric"
-                      min={1}
-                      max={999}
-                      step={1}
-                      placeholder={detail?.estimatedWorkload
-                        ? `留空保留原预估 ${detail.estimatedWorkload} 小时`
-                        : '填写预计投入，如 5 小时（可不填）'}
+                      inputMode="decimal"
+                      min={0}
+                      step={0.5}
+                      placeholder="如：5（可不填）"
                       {...field}
                     />
                   </FormControl>
@@ -339,24 +326,6 @@ const AssignExecutionDialog = ({
               )}
             />
 
-            {detail?.viewerIsAdmin && detail.executionMode !== 'external' && !invalidRange && (
-              <DispatchPanel
-                input={{
-                  categoryId: detail.categoryId ?? undefined,
-                  demandId: detail.id,
-                  hours: hoursInput ? Number(hoursInput) : detail.estimatedWorkload ?? undefined,
-                  start: plannedStart,
-                  due: plannedEnd ?? undefined,
-                }}
-                selected={selected}
-                onChoose={(id) => form.setValue('assigneeId', id, {
-                  shouldValidate: true, shouldDirty: true,
-                })}
-                onEstimate={(hours) => form.setValue('estimatedWorkload', String(hours), {
-                  shouldValidate: true, shouldDirty: true,
-                })}
-              />
-            )}
             <p className="text-[11px] leading-4 text-muted-foreground">
               提交后需求进入「执行中」，并通知执行人与需求提交人。
             </p>
@@ -370,7 +339,7 @@ const AssignExecutionDialog = ({
               >
                 取消
               </Button>
-              <Button type="submit" disabled={isPending || invalidRange}>
+              <Button type="submit" disabled={isPending}>
                 {isPending ? (
                   <Loader2 className="size-4 animate-spin" aria-hidden="true" />
                 ) : null}

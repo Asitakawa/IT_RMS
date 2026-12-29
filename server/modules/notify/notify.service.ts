@@ -56,7 +56,6 @@ export const NOTIFICATION_TRIGGER_KEYS = [
   'demand_comment_created',
   'demand_cc',
   'daily_digest',
-  'asset_progress',
 ] as const;
 export type NotificationTriggerKey = (typeof NOTIFICATION_TRIGGER_KEYS)[number];
 export const isNotificationTriggerKey = (

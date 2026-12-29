@@ -27,7 +27,6 @@ const CategoryChart = ({ stats }: CategoryChartProps) => {
       backgroundColor: 'transparent',
       tooltip: {
         trigger: 'axis',
-        confine: true,
         axisPointer: { type: 'shadow' },
         textStyle: { color: palette.textMuted },
       },
@@ -40,8 +39,7 @@ const CategoryChart = ({ stats }: CategoryChartProps) => {
         axisTick: { show: false },
         axisLabel: {
           color: palette.textMuted,
-          interval: 'auto',
-          hideOverlap: true,
+          interval: 0,
           rotate: names.length > 4 ? 30 : 0,
           width: 80,
           overflow: 'truncate',

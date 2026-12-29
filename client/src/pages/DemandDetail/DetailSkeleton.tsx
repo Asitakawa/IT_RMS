@@ -10,8 +10,8 @@ export const DetailSkeleton = () => {
         <Skeleton className="h-4 w-2/5 bg-secondary/60" />
       </div>
 
-      <div className="grid min-w-0 grid-cols-1 items-start gap-5 xl:grid-cols-[minmax(0,1fr)_minmax(400px,38%)] xl:gap-6">
-        <div className="min-w-0 space-y-5 xl:space-y-6">
+      <div className="grid grid-cols-1 gap-6 lg:grid-cols-3">
+        <div className="space-y-6 lg:col-span-2">
           {[0, 1, 2].map((index: number) => (
             <div
               key={index}
@@ -25,7 +25,7 @@ export const DetailSkeleton = () => {
           ))}
         </div>
 
-        <div className="min-w-0 space-y-5 xl:space-y-6">
+        <div className="space-y-6">
           {[0, 1].map((index: number) => (
             <div
               key={index}

@@ -29,14 +29,12 @@ import { StatusTag } from '@client/src/components/demand-tags';
 import { useAnalyticsDashboard } from '@client/src/hooks/use-analytics';
 import {
   useDashboard,
-  usePoolCounts,
   useCommitteeFocus,
 } from '@client/src/hooks/use-demands';
 import { extractApiErrorMessage } from '@client/src/utils/api-error';
 import { buildGreeting, formatCnDate } from '@client/src/utils/greeting';
 import type {
   AnalyticsDashboardResult,
-  PoolCountsResult,
   AnalyticsMonthlyPoint,
   CommitteeFocusItem,
 } from '@shared/api.interface';
@@ -51,10 +49,18 @@ interface KpiItem {
   hint: string;
 }
 
+/** 从数据分析结果里凭状态归组累加某一池的需求数 */
+const sumStatusCounts = (
+  result: AnalyticsDashboardResult | undefined,
+  statuses: string[],
+): number =>
+  (result?.statusStats ?? [])
+    .filter((stat) => statuses.includes(stat.status))
+    .reduce((total, stat) => total + stat.count, 0);
+
 const buildKpiItems = (
   result: AnalyticsDashboardResult | undefined,
   focusEvaluating: CommitteeFocusItem[] | undefined,
-  pools: PoolCountsResult | undefined,
 ): KpiItem[] => {
   const currentMonth: string = dayjs().format('YYYY-MM');
   const lastMonth: string = dayjs().subtract(1, 'month').format('YYYY-MM');
@@ -77,10 +83,10 @@ const buildKpiItems = (
   return [
     {
       key: 'totalDemands',
-      label: '近 90 天新增',
+      label: '总需求',
       to: '/manage/demands',
       icon: ClipboardList,
-      value: String(result?.kpi.totalDemands ?? '—'),
+      value: String(result?.kpi.totalDemands ?? 0),
       hint: `本月新增 ${result?.kpi.monthCreated ?? 0}`,
     },
     {
@@ -88,7 +94,7 @@ const buildKpiItems = (
       label: '评估池',
       to: '/manage/evaluating',
       icon: ClipboardCheck,
-      value: String(pools?.evaluating ?? '—'),
+      value: String(sumStatusCounts(result, ['evaluating'])),
       hint: evaluatingHint,
     },
     {
@@ -96,8 +102,10 @@ const buildKpiItems = (
       label: '执行池',
       to: '/manage/executing',
       icon: Hammer,
-      value: String(pools?.executing ?? '—'),
-      hint: pools ? `另有 ${pools.pendingAcceptance} 单待验收` : '暂无待验收数据',
+      value: String(
+        sumStatusCounts(result, ['in_progress', 'pending_acceptance']),
+      ),
+      hint: `执行中 ${sumStatusCounts(result, ['in_progress'])} · 待验收 ${sumStatusCounts(result, ['pending_acceptance'])}`,
     },
     {
       key: 'monthClosed',
@@ -119,18 +127,17 @@ const KpiCards = ({
   focusEvaluating: CommitteeFocusItem[] | undefined;
   isLoading: boolean;
 }) => {
-  const pools = usePoolCounts();
-  const items: KpiItem[] = buildKpiItems(result, focusEvaluating, pools.data);
+  const items: KpiItem[] = buildKpiItems(result, focusEvaluating);
 
   return (
     <section className="space-y-4">
       <div>
         <h2 className="text-lg font-semibold leading-6">全局指标</h2>
       </div>
-      <div data-ai-section-type="card-stat" className="grid grid-cols-2 gap-4 xl:grid-cols-4">
+      <div data-ai-section-type="card-stat" className="grid grid-cols-2 gap-6 xl:grid-cols-4">
         {items.map((item) =>
           isLoading ? (
-            <Card key={item.key} className="bg-card p-3.5 sm:p-5">
+            <Card key={item.key} className="bg-card p-5">
               <div className="space-y-2.5">
                 <Skeleton className="h-4 w-20" />
                 <Skeleton className="h-9 w-16" />
@@ -144,13 +151,13 @@ const KpiCards = ({
               aria-label={`查看${item.label}明细列表`}
               className="block rounded-lg focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-violet"
             >
-              <Card className="h-full bg-card p-3.5 sm:p-5">
-                <div className="flex items-center justify-between gap-1.5">
+              <Card className="h-full bg-card p-5">
+                <div className="flex items-start justify-between gap-3">
                   <p className="text-[13px] leading-4 text-muted-foreground">
                     {item.label}
                   </p>
-                  <span className="flex size-7 sm:size-9 shrink-0 items-center justify-center rounded-sm bg-primary/10 text-violet">
-                    <item.icon className="size-4 sm:size-5" aria-hidden="true" />
+                  <span className="flex size-9 shrink-0 items-center justify-center rounded-sm bg-primary/10 text-violet">
+                    <item.icon className="size-5" aria-hidden="true" />
                   </span>
                 </div>
                 <p className="mt-2 text-3xl font-bold leading-9 tnum text-foreground">
@@ -339,9 +346,7 @@ const ManageDashboard = () => {
                     </Link>
                   </span>
                 ) : null}
-                <span className="tnum block whitespace-nowrap sm:inline">
-                  <span className="hidden sm:inline"> · </span>{formatCnDate(dayjs())}
-                </span>
+                <span className="tnum"> · {formatCnDate(dayjs())}</span>
               </>
             )}
           </p>
@@ -385,7 +390,7 @@ const ManageDashboard = () => {
           <div>
             <h2 className="text-lg font-semibold leading-6">例会焦点</h2>
           </div>
-          <div className="grid gap-5 xl:grid-cols-2">
+          <div className="grid gap-6 lg:grid-cols-2">
             <FocusCard
               title="IT 评估中"
               icon={ClipboardCheck}
@@ -433,7 +438,7 @@ const ManageDashboard = () => {
                       <p className="text-[13px] font-medium">待我审批</p>
                     </div>
                   </div>
-                  <div className="flex flex-wrap items-center gap-3">
+                  <div className="flex items-center gap-3">
                     <p className="text-3xl font-bold leading-9 tnum text-foreground">
                       {dashboard.data ? dashboard.data.stats.pendingMyApprovalCount : '—'}
                     </p>

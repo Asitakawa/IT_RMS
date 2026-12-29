@@ -16,7 +16,10 @@ import {
   EmptyTitle,
 } from '@/components/ui/empty';
 import { Skeleton } from '@/components/ui/skeleton';
-import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group';
+import {
+  ToggleGroup,
+  ToggleGroupItem,
+} from '@/components/ui/toggle-group';
 import DateFilterButton from '@client/src/components/date-filter-button';
 import {
   ANALYTICS_SCOPES,
@@ -26,6 +29,7 @@ import {
   DEMAND_STATUS_LABELS,
 } from '@shared/api.interface';
 import type {
+  AnalyticsAssigneeStat,
   AnalyticsCategoryCount,
   AnalyticsDashboardQuery,
   AnalyticsDepartmentStat,
@@ -38,25 +42,78 @@ import type {
 } from '@shared/api.interface';
 import { useAnalyticsDashboard } from '@client/src/hooks/use-analytics';
 import { extractApiErrorMessage } from '@client/src/utils/api-error';
+import KpiCards from './KpiCards';
 import ChartCard from './ChartCard';
+import AssigneeChart from './AssigneeChart';
 import DepartmentChart from './DepartmentChart';
 import MonthlyTrendChart from './MonthlyTrendChart';
 import RatingDistributionChart from './RatingDistributionChart';
 import CategoryChart from './CategoryChart';
 import RingPieChart from './RingPieChart';
 import type { RingSlice } from './RingPieChart';
+import AssigneeTable from './AssigneeTable';
 import { buildRankRamp, getAnalyticsPalette } from './analytics-colors';
 import type { AnalyticsPalette } from './analytics-colors';
 
-import { DispatchLab } from './DispatchPanel';
-import { EffortBoard } from './EffortBoard';
-
+/** 页面骨架：标题区 + KPI 卡（含累计工时宽卡）+ 图表卡，与最终布局同构 */
 const PageSkeleton = () => (
-  <div className="mx-auto grid w-full max-w-[1300px] gap-5 py-8 md:grid-cols-2">
-    <Skeleton className="h-16 md:col-span-2" />
-    <Skeleton className="h-80" />
-    <Skeleton className="h-80" />
+  <div className="mx-auto w-full max-w-[1300px] px-6 py-10">
+    <Skeleton className="h-14 w-64" />
+    <Skeleton className="mt-4 h-5 w-full max-w-md" />
+    <div className="mt-8 grid grid-cols-2 gap-6 lg:grid-cols-3 xl:grid-cols-6">
+      {Array.from({ length: 6 }).map((_, index: number) => (
+        <Card
+          key={index}
+          className={
+            index === 3
+              ? 'bg-card col-span-2 p-5 md:p-6'
+              : 'bg-card p-5 md:p-6'
+          }
+        >
+          <Skeleton className="h-4 w-24" />
+          <Skeleton className="mt-4 h-9 w-16" />
+          <Skeleton className="mt-3 h-3 w-28" />
+        </Card>
+      ))}
+    </div>
+    <div className="mt-8 grid gap-6 lg:grid-cols-2">
+      {Array.from({ length: 3 }).map((_, index: number) => (
+        <Card key={index} className="p-5 md:p-6">
+          <Skeleton className="h-5 w-32" />
+          <Skeleton className="mt-4 h-[320px] w-full rounded-sm" />
+        </Card>
+      ))}
+    </div>
   </div>
+);
+
+const ChartsSkeleton = () => (
+  <div className="grid gap-6 lg:grid-cols-2">
+    {Array.from({ length: 7 }).map((_, index: number) => (
+      <Card
+        key={index}
+        className={
+          index === 0 || index === 3 || index === 6
+            ? 'p-5 md:p-6 lg:col-span-2'
+            : 'p-5 md:p-6'
+        }
+      >
+        <Skeleton className="h-5 w-32" />
+        <Skeleton className="mt-4 h-[320px] w-full rounded-sm" />
+      </Card>
+    ))}
+  </div>
+);
+
+const TableSkeleton = () => (
+  <Card className="p-5 md:p-6">
+    <Skeleton className="h-5 w-32" />
+    <div className="mt-4 space-y-3">
+      {Array.from({ length: 5 }).map((_, index: number) => (
+        <Skeleton key={index} className="h-10 w-full rounded-sm" />
+      ))}
+    </div>
+  </Card>
 );
 
 type RangePreset = '30d' | '90d' | 'ytd' | 'custom';
@@ -70,13 +127,12 @@ const RANGE_OPTIONS: { value: RangePreset; label: string }[] = [
 
 const AnalyticsContent = () => {
   const [range, setRange] = useState<RangePreset>('90d');
-  const [scope, setScope] = useState<AnalyticsScope>('all');
-  const [tab, setTab] = useState('工时与负荷');
+  const [scope, setScope] = useState<AnalyticsScope>('mine');
   const [customFrom, setCustomFrom] = useState('');
   const [customTo, setCustomTo] = useState('');
 
   const query = useMemo<AnalyticsDashboardQuery>(() => {
-    const today = dayjs(new Date(Date.now() + 8 * 3600_000).toISOString().slice(0, 10));
+    const today = dayjs();
     const base: AnalyticsDashboardQuery = { scope };
     if (range === '30d') {
       return {
@@ -109,9 +165,11 @@ const AnalyticsContent = () => {
   const { data, isLoading, isError, error, refetch } = useAnalyticsDashboard(query);
   const [palette] = useState<AnalyticsPalette>(() => getAnalyticsPalette());
 
+  const assigneeStats: AnalyticsAssigneeStat[] = data?.assigneeStats ?? [];
   const departmentStats: AnalyticsDepartmentStat[] = data?.departmentStats ?? [];
   const monthlyPoints: AnalyticsMonthlyPoint[] = data?.monthlyTrend ?? [];
-  const ratingDistribution: AnalyticsRatingCount[] = data?.ratingDistribution ?? [];
+  const ratingDistribution: AnalyticsRatingCount[] =
+    data?.ratingDistribution ?? [];
   const categoryStats: AnalyticsCategoryCount[] = data?.categoryStats ?? [];
 
   const statusSlices = useMemo<RingSlice[]>(() => {
@@ -146,197 +204,168 @@ const AnalyticsContent = () => {
   const isSlicesEmpty = (slices: RingSlice[]): boolean =>
     slices.every((slice: RingSlice) => slice.value === 0);
 
+  const assigneeHeight = Math.max(320, assigneeStats.length * 34 + 96);
+
   return (
-    <div className="rise mx-auto w-full min-w-0 max-w-[1300px] space-y-5 px-4 py-6 md:px-6 md:py-10">
-      <header className="flex flex-wrap items-center justify-between gap-3">
-        <h1 className="text-5xl font-bold tracking-tight md:text-6xl">数据分析</h1>
-        <div
-          className="flex max-w-full flex-wrap gap-1 rounded-lg border border-border bg-card p-1 shadow-xs"
-          role="group"
-          aria-label="分析视图"
-        >
-          {['工时与负荷', '派单试算', '需求分布'].map((label) => (
-            <Button
-              key={label}
-              size="sm"
-              variant={tab === label ? 'default' : 'ghost'}
-              aria-pressed={tab === label}
-              className="px-2 text-xs sm:px-3 sm:text-sm"
-              onClick={() => setTab(label)}
-            >
-              {label}
-            </Button>
-          ))}
+    <div className="mx-auto w-full max-w-[1300px] px-6 py-10 rise">
+      <header className="flex flex-wrap items-end justify-between gap-4 border-b border-border/60 pb-6">
+        <div>
+          <h1 className="text-5xl font-bold tracking-tight md:text-6xl">
+            数据分析
+          </h1>
+        </div>
+        <div className="flex flex-wrap items-center gap-2">
+          <ToggleGroup
+            type="single"
+            value={scope}
+            onValueChange={(value: string) => {
+              if (value) setScope(value as AnalyticsScope);
+            }}
+            aria-label="数据范围"
+          >
+            {ANALYTICS_SCOPES.map((option: AnalyticsScope) => (
+              <ToggleGroupItem
+                key={option}
+                value={option}
+                className="text-[13px]"
+              >
+                {ANALYTICS_SCOPE_LABELS[option]}
+              </ToggleGroupItem>
+            ))}
+          </ToggleGroup>
+          <ToggleGroup
+            type="single"
+            value={range}
+            onValueChange={(value: string) => {
+              if (value) setRange(value as RangePreset);
+            }}
+            aria-label="统计时间范围"
+          >
+            {RANGE_OPTIONS.map((option) => (
+              <ToggleGroupItem key={option.value} value={option.value} className="text-[13px]">
+                {option.label}
+              </ToggleGroupItem>
+            ))}
+          </ToggleGroup>
+          {range === 'custom' ? (
+            <>
+              <DateFilterButton
+                label="统计起始日"
+                value={customFrom}
+                placeholder="起始日期"
+                onChange={setCustomFrom}
+              />
+              <DateFilterButton
+                label="统计截止日"
+                value={customTo}
+                placeholder="截止日期"
+                onChange={setCustomTo}
+              />
+            </>
+          ) : null}
         </div>
       </header>
-      {tab === '派单试算' ? (
-        <DispatchLab />
-      ) : (
-        <>
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <ToggleGroup
-              type="single"
-              spacing={1}
-              className="max-w-full flex-wrap rounded-lg border bg-card p-1"
-              value={scope}
-              onValueChange={(value: string) => {
-                if (value) setScope(value as AnalyticsScope);
-              }}
-              aria-label="数据范围"
+
+      <div className="mt-8 space-y-8">
+        {isError ? (
+          <Alert variant="destructive">
+            <TriangleAlert aria-hidden="true" />
+            <AlertTitle>看板数据加载失败</AlertTitle>
+            <AlertDescription>
+              <p>
+                {extractApiErrorMessage(
+                  error,
+                  '无法获取统计数据，请稍后重新加载',
+                )}
+              </p>
+              <Button
+                variant="outline"
+                size="sm"
+                className="mt-1"
+                onClick={() => {
+                  void refetch();
+                }}
+              >
+                重新加载
+              </Button>
+            </AlertDescription>
+          </Alert>
+        ) : null}
+
+        <KpiCards kpi={data?.kpi} isLoading={isLoading} />
+
+        {isLoading ? (
+          <ChartsSkeleton />
+        ) : (
+          <div className="grid gap-6 lg:grid-cols-2">
+            <ChartCard
+              title="执行人任务量化"
+              isEmpty={assigneeStats.length === 0}
+              emptyText="暂无执行任务数据"
+              height={assigneeHeight}
+              className="lg:col-span-2"
             >
-              {ANALYTICS_SCOPES.map((option: AnalyticsScope) => (
-                <ToggleGroupItem
-                  key={option}
-                  value={option}
-                  className="h-7 rounded-md px-2 text-[13px] text-muted-foreground data-[state=on]:bg-primary/10 data-[state=on]:font-semibold data-[state=on]:text-violet sm:px-3"
-                >
-                  {ANALYTICS_SCOPE_LABELS[option]}
-                </ToggleGroupItem>
-              ))}
-            </ToggleGroup>
-            <ToggleGroup
-              type="single"
-              spacing={1}
-              className="max-w-full flex-wrap rounded-lg border bg-card p-1"
-              value={range}
-              onValueChange={(value: string) => {
-                if (value) setRange(value as RangePreset);
-              }}
-              aria-label="统计时间范围"
+              <AssigneeChart stats={assigneeStats} />
+            </ChartCard>
+
+            <ChartCard
+              title="部门需求数量"
+              isEmpty={departmentStats.length === 0}
+              emptyText="暂无部门需求数据"
             >
-              {RANGE_OPTIONS.map((option) => (
-                <ToggleGroupItem
-                  key={option.value}
-                  value={option.value}
-                  className="h-7 rounded-md px-2 text-[13px] text-muted-foreground data-[state=on]:bg-primary/10 data-[state=on]:font-semibold data-[state=on]:text-violet sm:px-3"
-                >
-                  {option.label}
-                </ToggleGroupItem>
-              ))}
-            </ToggleGroup>
-            {range === 'custom' ? (
-              <>
-                <DateFilterButton
-                  label="统计起始日"
-                  value={customFrom}
-                  placeholder="起始日期"
-                  onChange={setCustomFrom}
-                />
-                <DateFilterButton
-                  label="统计截止日"
-                  value={customTo}
-                  placeholder="截止日期"
-                  onChange={setCustomTo}
-                />
-              </>
-            ) : null}
+              <DepartmentChart stats={departmentStats} />
+            </ChartCard>
+
+            <ChartCard
+              title="月度趋势"
+              isEmpty={monthlyPoints.length === 0}
+              emptyText="暂无月度趋势数据"
+            >
+              <MonthlyTrendChart points={monthlyPoints} />
+            </ChartCard>
+
+            <ChartCard
+              title="满意度分布"
+              isEmpty={ratingDistribution.length === 0}
+              emptyText="暂无评分数据"
+              className="lg:col-span-2"
+            >
+              <RatingDistributionChart distribution={ratingDistribution} />
+            </ChartCard>
+
+            <ChartCard
+              title="状态分布"
+              isEmpty={isSlicesEmpty(statusSlices)}
+              emptyText="暂无状态分布数据"
+            >
+              <RingPieChart slices={statusSlices} />
+            </ChartCard>
+
+            <ChartCard
+              title="优先级分布"
+              isEmpty={isSlicesEmpty(prioritySlices)}
+              emptyText="暂无优先级分布数据"
+            >
+              <RingPieChart slices={prioritySlices} />
+            </ChartCard>
+
+            <ChartCard
+              title="分类分布"
+              isEmpty={categoryStats.length === 0}
+              emptyText="暂无分类分布数据"
+              className="lg:col-span-2"
+            >
+              <CategoryChart stats={categoryStats} />
+            </ChartCard>
           </div>
-          {isError ? (
-            <Alert variant="destructive">
-              <TriangleAlert aria-hidden="true" />
-              <AlertTitle>看板数据加载失败</AlertTitle>
-              <AlertDescription>
-                <p>{extractApiErrorMessage(error, '无法获取统计数据，请稍后重新加载')}</p>
-                <Button
-                  variant="outline"
-                  size="sm"
-                  className="mt-1"
-                  onClick={() => {
-                    void refetch();
-                  }}
-                >
-                  重新加载
-                </Button>
-              </AlertDescription>
-            </Alert>
-          ) : null}
+        )}
 
-          {isLoading ? (
-            <PageSkeleton />
-          ) : data && !isError ? (
-            tab === '工时与负荷' ? (
-              <EffortBoard
-                key={scope + data.effort.from + data.effort.to}
-                data={data.effort}
-                mine={scope === 'mine'}
-                onTrial={() => setTab('派单试算')}
-              />
-            ) : (
-              <div className="space-y-5">
-                <Card className="flex flex-col gap-3 p-5">
-                  <div className="grid grid-cols-2 gap-4 md:grid-cols-4">
-                    {[
-                      ['区间新增', data.kpi.totalDemands],
-                      ['区间验收', data.kpi.closedDemands],
-                      ['新增中已评分', data.kpi.ratedCount],
-                      ['平均满意度', data.kpi.averageRating ?? '—'],
-                    ].map(([label, value]) => (
-                      <div key={label}>
-                        <p className="text-sm text-muted-foreground">{label}</p>
-                        <p className="tnum mt-1 text-2xl font-semibold">{value}</p>
-                      </div>
-                    ))}
-                  </div>
-                  <p className="text-xs text-muted-foreground">
-                    验收按最终验收日统计。部门、分类、状态、优先级和评分以区间内新增的需求为准。
-                  </p>
-                </Card>
-                <div className="grid gap-5 xl:grid-cols-2">
-                  <ChartCard
-                    title="部门需求数量"
-                    isEmpty={departmentStats.length === 0}
-                    emptyText="暂无部门需求数据"
-                  >
-                    <DepartmentChart stats={departmentStats} />
-                  </ChartCard>
-
-                  <ChartCard
-                    title="月度新增与验收"
-                    isEmpty={monthlyPoints.length === 0}
-                    emptyText="暂无月度趋势数据"
-                  >
-                    <MonthlyTrendChart points={monthlyPoints} />
-                  </ChartCard>
-
-                  <ChartCard
-                    title="满意度分布"
-                    isEmpty={!data.kpi.ratedCount}
-                    emptyText="暂无评分数据"
-                    className="xl:col-span-2"
-                  >
-                    <RatingDistributionChart distribution={ratingDistribution} />
-                  </ChartCard>
-
-                  <ChartCard
-                    title="状态分布"
-                    isEmpty={isSlicesEmpty(statusSlices)}
-                    emptyText="暂无状态分布数据"
-                  >
-                    <RingPieChart slices={statusSlices} />
-                  </ChartCard>
-
-                  <ChartCard
-                    title="优先级分布"
-                    isEmpty={isSlicesEmpty(prioritySlices)}
-                    emptyText="暂无优先级分布数据"
-                  >
-                    <RingPieChart slices={prioritySlices} />
-                  </ChartCard>
-
-                  <ChartCard
-                    title="分类分布"
-                    isEmpty={categoryStats.length === 0}
-                    emptyText="暂无分类分布数据"
-                    className="xl:col-span-2"
-                  >
-                    <CategoryChart stats={categoryStats} />
-                  </ChartCard>
-                </div>
-              </div>
-            )
-          ) : null}
-        </>
-      )}
+        {isLoading ? (
+          <TableSkeleton />
+        ) : (
+          <AssigneeTable stats={assigneeStats} isLoading={false} />
+        )}
+      </div>
     </div>
   );
 };
@@ -359,7 +388,9 @@ const Analytics = () => {
       <div className="mx-auto w-full max-w-[1300px] px-6 py-10 rise">
         <header className="flex flex-wrap items-end justify-between gap-4 border-b border-border/60 pb-6">
           <div>
-            <h1 className="text-5xl font-bold tracking-tight md:text-6xl">数据分析</h1>
+            <h1 className="text-5xl font-bold tracking-tight md:text-6xl">
+              数据分析
+            </h1>
           </div>
         </header>
         <Card className="mt-8">

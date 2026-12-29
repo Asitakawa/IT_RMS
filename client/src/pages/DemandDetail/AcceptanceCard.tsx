@@ -44,7 +44,7 @@ const MODE_COPY: Record<AcceptMode, { title: string; description: string }> = {
 };
 
 const RatingPicker = ({ value, onChange, label }: RatingPickerProps) => (
-  <div className="grid grid-cols-5 gap-1.5" role="group" aria-label={label}>
+  <div className="flex flex-wrap gap-1.5" role="group" aria-label={label}>
     {RATING_VALUES.map((score: number) => {
       const selected: boolean = value === score;
       return (
@@ -56,7 +56,7 @@ const RatingPicker = ({ value, onChange, label }: RatingPickerProps) => (
           aria-label={`${label} ${score} 分`}
           aria-pressed={selected}
           onClick={() => onChange(selected ? null : score)}
-          className={`tnum w-full min-w-0 px-0 ${
+          className={`tnum w-9 px-0 ${
             selected
               ? 'border-violet bg-primary/10 text-violet hover:bg-primary/10 hover:text-violet'
               : ''

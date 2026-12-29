@@ -178,7 +178,7 @@ const DemandInterveneTab = () => {
     <div className="space-y-6">
       <Card className="p-4">
         <div className="flex flex-wrap items-end gap-3">
-          <div className="min-w-0 flex-[1_1_13rem] space-y-1.5">
+          <div className="min-w-[200px] flex-1 space-y-1.5">
             <Label htmlFor="intervene-keyword">关键词</Label>
             <Input
               id="intervene-keyword"
@@ -187,7 +187,7 @@ const DemandInterveneTab = () => {
               onChange={(event) => setKeywordInput(event.target.value)}
             />
           </div>
-          <div className="min-w-0 flex-[1_1_9rem] space-y-1.5 sm:max-w-44">
+          <div className="w-[160px] space-y-1.5">
             <Label htmlFor="intervene-status">需求状态</Label>
             <Select
               value={statusInput}

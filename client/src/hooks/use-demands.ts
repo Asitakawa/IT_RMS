@@ -110,8 +110,6 @@ function useInvalidateDemandWrites() {
   return (demandId?: string) => {
     void queryClient.invalidateQueries({ queryKey: ['demands'] });
     void queryClient.invalidateQueries({ queryKey: ['dashboard'] });
-    void queryClient.invalidateQueries({ queryKey: ['analytics-dashboard'] });
-    void queryClient.invalidateQueries({ queryKey: ['dispatch-advice'] });
     void queryClient.invalidateQueries({ queryKey: ['myApprovals'] });
     void queryClient.invalidateQueries({ queryKey: ['gantt'] });
     void queryClient.invalidateQueries({ queryKey: ['demandTimeline'] });
@@ -230,8 +228,6 @@ export function useDeleteDemand() {
     onSuccess: (_: void, id: string) => {
       void queryClient.invalidateQueries({ queryKey: ['demands'] });
       void queryClient.invalidateQueries({ queryKey: ['dashboard'] });
-      void queryClient.invalidateQueries({ queryKey: ['analytics-dashboard'] });
-      void queryClient.invalidateQueries({ queryKey: ['dispatch-advice'] });
       void queryClient.invalidateQueries({ queryKey: ['myApprovals'] });
       queryClient.removeQueries({ queryKey: ['demand', id] });
     },

@@ -157,7 +157,7 @@ const CategoryDialog = ({ open, category, onOpenChange }: CategoryDialogProps) =
                 control={form.control}
                 name="name"
                 render={({ field }) => (
-                  <FormItem className="min-w-0 flex-[1_1_180px]">
+                  <FormItem className="min-w-[180px] flex-1">
                     <FormLabel>
                       分类名称{' '}
                       <span aria-hidden="true" className="text-destructive">
@@ -362,11 +362,11 @@ const CategoryTab = () => {
               const hasChildren = node.children.length > 0;
               return (
                 <Fragment key={node.category.id}>
-                  <li className="flex flex-wrap items-center gap-x-2 gap-y-2 px-3 py-3 transition-colors @lg/section:gap-x-3 @lg/section:px-5 hover:bg-accent/60">
+                  <li className="flex flex-wrap items-center gap-3 px-5 py-3.5 transition-colors hover:bg-accent/60">
                     {hasChildren ? (
                       <button
                         type="button"
-                        className="flex min-w-0 flex-[1_1_12rem] items-center gap-2 @lg/section:gap-3 rounded-sm text-left"
+                        className="flex min-w-0 flex-1 items-center gap-3 rounded-sm text-left"
                         aria-expanded={expanded}
                         aria-label={`${expanded ? '收起' : '展开'}分类「${node.category.name}」的小类`}
                         onClick={() =>
@@ -386,17 +386,17 @@ const CategoryTab = () => {
                         <span className="tnum flex size-7 shrink-0 items-center justify-center rounded-[4px] bg-primary/10 text-[12px] font-semibold text-violet">
                           {node.category.sortOrder}
                         </span>
-                        <span className="min-w-0 flex-1 text-[13px] font-semibold [overflow-wrap:anywhere]">
+                        <span className="min-w-0 flex-1 truncate text-[13px] font-semibold">
                           {node.category.name}
                         </span>
                       </button>
                     ) : (
-                      <div className="flex min-w-0 flex-[1_1_12rem] items-center gap-2 @lg/section:gap-3">
+                      <div className="flex min-w-0 flex-1 items-center gap-3">
                         <span className="size-4 shrink-0" aria-hidden="true" />
                         <span className="tnum flex size-7 shrink-0 items-center justify-center rounded-[4px] bg-primary/10 text-[12px] font-semibold text-violet">
                           {node.category.sortOrder}
                         </span>
-                        <span className="min-w-0 flex-1 text-[13px] font-semibold [overflow-wrap:anywhere]">
+                        <span className="min-w-0 flex-1 truncate text-[13px] font-semibold">
                           {node.category.name}
                         </span>
                       </div>
@@ -419,7 +419,7 @@ const CategoryTab = () => {
                         aria-label={`启用分类 ${node.category.name}`}
                       />
                     </div>
-                    <div className="ml-auto flex min-w-0 flex-wrap items-center gap-1 @max-lg/section:[&_button]:gap-1 @max-lg/section:[&_button]:px-2">
+                    <div className="flex items-center gap-1">
                       <Button
                         size="sm"
                         variant="ghost"
@@ -450,13 +450,13 @@ const CategoryTab = () => {
                     return (
                       <li
                         key={child.id}
-                        className="flex flex-wrap items-center gap-2 bg-muted/40 py-3 pl-5 pr-3 transition-colors @lg/section:gap-3 @lg/section:pl-12 @lg/section:pr-5 hover:bg-accent/60"
+                        className="flex flex-wrap items-center gap-3 bg-muted/40 py-3 pl-12 pr-5 transition-colors hover:bg-accent/60"
                       >
                         <CornerDownRight
                           className="size-3.5 shrink-0 text-muted-foreground"
                           aria-hidden="true"
                         />
-                        <span className="min-w-0 flex-[1_1_8rem] text-[13px] [overflow-wrap:anywhere]">
+                        <span className="min-w-0 flex-1 truncate text-[13px]">
                           {child.name}
                         </span>
                         <div className="flex items-center gap-2">
@@ -472,7 +472,7 @@ const CategoryTab = () => {
                             aria-label={`启用分类 ${child.name}`}
                           />
                         </div>
-                        <div className="ml-auto flex min-w-0 flex-wrap items-center gap-1 @max-lg/section:[&_button]:gap-1 @max-lg/section:[&_button]:px-2">
+                        <div className="flex items-center gap-1">
                           <Button
                             size="sm"
                             variant="ghost"

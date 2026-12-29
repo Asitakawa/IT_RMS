@@ -24,12 +24,12 @@ export const SectionCard = ({
   action,
   children,
 }: SectionCardProps) => (
-  <Card className="@container/section min-w-0 overflow-hidden p-0">
-    <div className="flex min-w-0 flex-wrap items-center justify-between gap-3 border-b border-border bg-muted px-4 py-4 @lg/section:px-5">
-      <div className="min-w-0 flex-[1_1_20rem] [overflow-wrap:anywhere]">
+  <Card className="overflow-hidden p-0">
+    <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border bg-secondary/60 px-5 py-4">
+      <div className="min-w-0">
         <h3 className="text-lg font-semibold">{title}</h3>
         {description ? (
-          <p className="mt-1 text-xs leading-5 text-muted-foreground">{description}</p>
+          <p className="mt-0.5 text-[12px] text-muted-foreground">{description}</p>
         ) : null}
       </div>
       {action}

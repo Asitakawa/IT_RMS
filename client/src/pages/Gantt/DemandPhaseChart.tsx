@@ -358,9 +358,9 @@ const DemandPhaseChart = ({
   );
 
   return (
-    <Card className="@container min-w-0 overflow-hidden p-0">
+    <Card className="overflow-hidden p-0">
       <div
-        className="flex flex-wrap items-center gap-x-3 gap-y-2 border-b border-border px-3 py-3 @lg:gap-x-4 @lg:px-5"
+        className="flex flex-wrap items-center gap-4 border-b border-border px-5 py-3"
         title="每条色带代表一个需求经历过的阶段，从左到右按时间排列；审批段按审批节点细分"
       >
         {DEMAND_PHASES.map((phase: DemandPhase) => (
@@ -392,7 +392,7 @@ const DemandPhaseChart = ({
           />
           超期未完成
         </span>
-        <span className="w-full text-xs leading-5 text-muted-foreground @5xl:ml-auto @5xl:w-auto">
+        <span className="ml-auto text-[12px] text-muted-foreground">
           审批段按节点切分，点击条形可查看需求详情
         </span>
       </div>

@@ -19,8 +19,8 @@ export const DetailCard = ({
   children,
 }: DetailCardProps) => {
   return (
-    <Card className={cn('min-w-0 bg-card', className)}>
-      <CardHeader className="flex flex-row flex-wrap items-start justify-between gap-3 space-y-0 border-b border-border/60 p-4 sm:px-5 sm:pt-5">
+    <Card className={cn('bg-card', className)}>
+      <CardHeader className="flex flex-row items-start justify-between gap-3 space-y-0 border-b border-border/60 p-6 pb-4">
         <div className="min-w-0 space-y-1">
           <CardTitle className="text-lg font-semibold leading-tight tracking-tight">
             {title}
@@ -29,9 +29,9 @@ export const DetailCard = ({
             <p className="text-[13px] leading-relaxed text-muted-foreground">{description}</p>
           ) : null}
         </div>
-        {action ? <div className="min-w-0 max-w-full">{action}</div> : null}
+        {action ? <div className="shrink-0">{action}</div> : null}
       </CardHeader>
-      <CardContent className="min-w-0 p-4 sm:px-5 sm:pb-5">{children}</CardContent>
+      <CardContent className="p-6 pt-4">{children}</CardContent>
     </Card>
   );
 };

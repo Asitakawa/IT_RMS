@@ -50,7 +50,7 @@ const ApprovalCard = ({
 
           <Link
             to={`/demands/${task.demandId}`}
-            className="mt-1.5 line-clamp-2 [overflow-wrap:anywhere] text-[15px] font-semibold text-foreground transition-colors hover:text-violet hover:underline"
+            className="mt-1.5 block truncate text-[15px] font-semibold text-foreground transition-colors hover:text-violet hover:underline"
           >
             {task.demandTitle}
           </Link>
@@ -60,15 +60,15 @@ const ApprovalCard = ({
           </p>
 
           <div className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-1.5 text-[12px] text-muted-foreground">
-            <span className="inline-flex max-w-full flex-wrap items-center gap-1.5 [overflow-wrap:anywhere]">
+            <span className="inline-flex items-center gap-1.5">
               <Building2 className="size-3.5" aria-hidden="true" />
               {task.demandDepartment}
             </span>
-            <span className="inline-flex max-w-full flex-wrap items-center gap-1.5 [overflow-wrap:anywhere]">
+            <span className="inline-flex items-center gap-1.5">
               <span>提交人</span>
               <UserDisplay value={[task.demandSubmitterId]} size="small" />
             </span>
-            <span className="inline-flex max-w-full flex-wrap items-center gap-1.5 [overflow-wrap:anywhere]">
+            <span className="inline-flex items-center gap-1.5">
               <Clock className="size-3.5" aria-hidden="true" />
               <span>提交时间</span>
               <span className="tnum">
@@ -76,7 +76,7 @@ const ApprovalCard = ({
               </span>
             </span>
             {task.demandExpectedDate ? (
-              <span className="inline-flex max-w-full flex-wrap items-center gap-1.5 [overflow-wrap:anywhere]">
+              <span className="inline-flex items-center gap-1.5">
                 <CalendarDays className="size-3.5" aria-hidden="true" />
                 <span>期望上线</span>
                 <span className="tnum">
@@ -85,12 +85,12 @@ const ApprovalCard = ({
               </span>
             ) : null}
             {task.demandAttachmentCount > 0 ? (
-              <span className="inline-flex max-w-full flex-wrap items-center gap-1.5 [overflow-wrap:anywhere]">
+              <span className="inline-flex items-center gap-1.5">
                 <Paperclip className="size-3.5" aria-hidden="true" />
                 <span className="tnum">附件 {task.demandAttachmentCount}</span>
               </span>
             ) : null}
-            <span className="inline-flex max-w-full flex-wrap items-center gap-1.5 [overflow-wrap:anywhere]">
+            <span className="inline-flex items-center gap-1.5">
               <Stamp className="size-3.5" aria-hidden="true" />
               <span>节点</span>
               <span className="text-foreground">{task.nodeName}</span>
@@ -106,7 +106,7 @@ const ApprovalCard = ({
         {mode === 'done' ? (
           <div className="space-y-1.5">
             {isEvaluation && evaluationConclusion ? (
-              <div className="inline-flex max-w-full flex-wrap items-center gap-1.5 rounded-sm bg-primary/10 px-2 py-1 text-[12px] text-violet">
+              <div className="inline-flex items-center gap-1.5 rounded-sm bg-primary/10 px-2 py-1 text-[12px] text-violet">
                 <span>评估结论</span>
                 <span className="font-medium">
                   {EVALUATION_CONCLUSION_LABELS[evaluationConclusion]}

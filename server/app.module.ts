@@ -1,4 +1,3 @@
-import { AssetsModule } from './modules/assets/assets.module';
 import { APP_FILTER } from '@nestjs/core';
 import { Module } from '@nestjs/common';
 import { PlatformModule } from '@lark-apaas/fullstack-nestjs-core';
@@ -23,7 +22,6 @@ import { DailyDigestModule } from './modules/daily-digest/daily-digest.module';
     PlatformModule.forRoot(),
     // ====== @route-section: business-modules START ======
     // Place all business modules here.Do NOT add fallback modules here.
-    AssetsModule,
     DemandsModule,
     ApprovalsModule,
     ExecutionsModule,

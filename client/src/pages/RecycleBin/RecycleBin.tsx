@@ -1,5 +1,4 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { useIsMobile } from '@/hooks/use-mobile';
 import { AlertCircle, Trash2 } from 'lucide-react';
 import { toast } from 'sonner';
 import { logger } from '@lark-apaas/client-toolkit/logger';
@@ -113,16 +112,14 @@ const RecycleBin: React.FC = () => {
     });
   }, [goBackIfLastOnPage, purgeOne, purgeTarget]);
 
-  const isMobile = useIsMobile();
   const columns = useMemo(
     () =>
       buildRecycleBinColumns({
-        isMobile,
         onRequestRestore: setRestoreTarget,
         onRequestPurge: setPurgeTarget,
         pending: restoreOne.isPending || purgeOne.isPending,
       }),
-    [isMobile, purgeOne.isPending, restoreOne.isPending],
+    [purgeOne.isPending, restoreOne.isPending],
   );
 
   return (
@@ -177,12 +174,7 @@ const RecycleBin: React.FC = () => {
         </Card>
       ) : (
         <Card>
-          <CardContent className="min-w-0 overflow-hidden rounded-lg p-0">
-            {isMobile && items.length > 0 && (
-              <p className="border-b px-3 py-2 text-xs text-muted-foreground">
-                左右滑动查看详情、恢复或彻底删除
-              </p>
-            )}
+          <CardContent className="overflow-hidden p-0">
             <Table<RecycleBinItem>
               columns={columns}
               dataSource={items}
@@ -193,8 +185,6 @@ const RecycleBin: React.FC = () => {
                 current: page,
                 pageSize,
                 total,
-                showLessItems: true,
-                responsive: true,
                 showSizeChanger: true,
                 showTotal: (count: number) => (
                   <span className="tnum">共 {count} 条</span>

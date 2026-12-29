@@ -10,7 +10,6 @@ const formatDateTime = (value: string | null): string =>
   value ? dayjs(value).format('YYYY-MM-DD HH:mm') : '—';
 
 interface RecycleBinColumnHandlers {
-  isMobile: boolean;
   onRequestRestore: (record: RecycleBinItem) => void;
   onRequestPurge: (record: RecycleBinItem) => void;
   /** 恢复/彻底删除进行中，操作按钮统一禁用 */
@@ -20,13 +19,13 @@ interface RecycleBinColumnHandlers {
 export function buildRecycleBinColumns(
   handlers: RecycleBinColumnHandlers,
 ): TableColumnsType<RecycleBinItem> {
-  const columns: TableColumnsType<RecycleBinItem> = [
+  return [
     {
       title: '需求编号',
       dataIndex: 'demandNo',
       key: 'demandNo',
       width: 150,
-      fixed: handlers.isMobile ? undefined : 'left',
+      fixed: 'left',
       render: (demandNo: string) => (
         <span className="tnum text-[13px] font-medium">{demandNo}</span>
       ),
@@ -36,20 +35,10 @@ export function buildRecycleBinColumns(
       dataIndex: 'title',
       key: 'title',
       width: 240,
-      render: (title: string, record: RecycleBinItem) => (
-        <div className="max-w-[228px]">
-          <span
-            className={handlers.isMobile
-              ? 'line-clamp-2 whitespace-normal text-sm font-medium [overflow-wrap:anywhere]'
-              : 'block truncate text-sm font-medium'}
-            title={title}
-          >
-            {title}
-          </span>
-          {handlers.isMobile && (
-            <span className="tnum text-xs text-muted-foreground">{record.demandNo}</span>
-          )}
-        </div>
+      render: (title: string) => (
+        <span className="block max-w-[228px] truncate text-[14px] font-medium" title={title}>
+          {title}
+        </span>
       ),
     },
     {
@@ -120,9 +109,9 @@ export function buildRecycleBinColumns(
       title: '操作',
       key: 'actions',
       width: 168,
-      fixed: handlers.isMobile ? undefined : 'right',
+      fixed: 'right',
       render: (_: unknown, record: RecycleBinItem) => (
-        <div className="flex flex-wrap items-center gap-1">
+        <div className="flex items-center gap-1">
           <Button
             type="button"
             variant="ghost"
@@ -154,11 +143,5 @@ export function buildRecycleBinColumns(
         </div>
       ),
     },
-  ];
-  if (!handlers.isMobile) return columns;
-  return [
-    ...columns.filter((col) => col.key === 'title'),
-    ...columns.filter((col) => col.key === 'actions'),
-    ...columns.filter((col) => !['demandNo', 'title', 'actions'].includes(String(col.key))),
   ];
 }

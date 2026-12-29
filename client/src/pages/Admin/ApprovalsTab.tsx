@@ -727,7 +727,7 @@ const ApprovalsTab = ({ evaluationOnly = false }: {evaluationOnly?: boolean}) =>
             const policy = flow.evaluation;
             return <div key={flow.id} className="flex flex-wrap items-center justify-between gap-3 p-4">
               <div className="space-y-2">
-                <p className="font-medium [overflow-wrap:anywhere]">{scopeLabel(flow)} · {priorityLabel(flow.priority)}{flow.enabled ? '' : '（已停用）'}</p>
+                <p className="font-medium">{scopeLabel(flow)} · {priorityLabel(flow.priority)}{flow.enabled ? '' : '（已停用）'}</p>
                 <div className="flex flex-wrap items-center gap-2 text-sm text-muted-foreground">
                   {policy?.evaluatorIds.length ? <UserDisplay value={policy.evaluatorIds} size="small" /> :
                     policy || (!flow.categoryId && !flow.priority) ? '数字化运营部负责人' : '继承匹配范围的评估设置'}
@@ -777,8 +777,8 @@ const ApprovalsTab = ({ evaluationOnly = false }: {evaluationOnly?: boolean}) =>
                 >
                   {flow.enabled && <Simulation flow={flow} />}
                   <div className="flex flex-wrap items-center gap-3 bg-secondary/40 px-5 py-3.5">
-                    <div className="flex min-w-0 flex-[1_1_13rem] flex-wrap items-center gap-2">
-                      <span className="min-w-0 text-[13px] [overflow-wrap:anywhere] font-semibold">
+                    <div className="flex min-w-0 flex-1 flex-wrap items-center gap-2">
+                      <span className="truncate text-[13px] font-semibold">
                         {scopeLabel(flow)}
                       </span>
                       <span className="rounded-[4px] bg-background px-1.5 py-0.5 text-[11px] text-muted-foreground">
@@ -905,9 +905,9 @@ const ApprovalsTab = ({ evaluationOnly = false }: {evaluationOnly?: boolean}) =>
                                 {index + 1}
                               </span>
                             </span>
-                            <div className="min-w-0 flex-[1_1_11rem]">
+                            <div className="min-w-0 flex-1">
                               <div className="flex flex-wrap items-center gap-2">
-                                <p className="min-w-0 text-[13px] [overflow-wrap:anywhere] font-medium">
+                                <p className="truncate text-[13px] font-medium">
                                   {node.name}
                                 </p>
                                 {isEvaluationNode ? (
@@ -974,7 +974,7 @@ const ApprovalsTab = ({ evaluationOnly = false }: {evaluationOnly?: boolean}) =>
                                 aria-label={`启用节点 ${node.name}`}
                               />
                             </div>
-                            <div className="ml-auto flex flex-wrap items-center gap-1 @max-lg/section:[&_button]:gap-1 @max-lg/section:[&_button]:px-2">
+                            <div className="flex items-center gap-1">
                               <Button
                                 size="sm"
                                 variant="ghost"

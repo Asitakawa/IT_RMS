@@ -62,7 +62,7 @@ const AssignableDemandRow = ({ demand, onAssign }: AssignableDemandRowProps) => 
         </div>
         <Link
           to={`/demands/${demand.id}`}
-          className="mt-1.5 line-clamp-2 [overflow-wrap:anywhere] text-[15px] font-semibold text-foreground transition-colors hover:text-violet hover:underline"
+          className="mt-1.5 block truncate text-[15px] font-semibold text-foreground transition-colors hover:text-violet hover:underline"
         >
           {demand.title}
         </Link>
@@ -84,13 +84,13 @@ const AssignableDemandRow = ({ demand, onAssign }: AssignableDemandRowProps) => 
 
 /** tab 选中态：白底 + 1px 边 + 浅阴影，文字转可读绿 */
 const TAB_TRIGGER_CLASS =
-  'shrink-0 gap-1 rounded-sm px-2 text-[13px] sm:px-4 sm:text-sm data-[state=active]:bg-card data-[state=active]:font-semibold data-[state=active]:text-violet data-[state=active]:shadow-sm';
+  'rounded-sm px-4 data-[state=active]:bg-card data-[state=active]:font-semibold data-[state=active]:text-violet data-[state=active]:shadow-sm';
 
 const formatTabBadge = (value: number): string => (value > 99 ? '99+' : String(value));
 
 /** tab 待办数量徽标：红字浅底小胶囊 */
 const TAB_BADGE_CLASS =
-  'tnum rounded-full bg-destructive/10 px-1.5 py-0.5 text-[11px] font-semibold leading-none text-destructive';
+  'tnum ml-1.5 rounded-full bg-destructive/10 px-1.5 py-0.5 text-[11px] font-semibold leading-none text-destructive';
 
 const ApprovalListSkeleton = () => (
   <div className="space-y-3">
@@ -171,7 +171,7 @@ const Approvals = () => {
             setTab(value === 'done' ? 'done' : 'pending');
           }}
         >
-          <TabsList className="h-10 max-w-full justify-start gap-1 overflow-x-auto rounded-sm border border-border bg-secondary p-1">
+          <TabsList className="h-9 rounded-sm gap-1 border border-border bg-secondary p-1">
             <TabsTrigger value="pending" className={TAB_TRIGGER_CLASS}>
               待我审批
               {!isLoading && pending.length > 0 ? (

@@ -60,7 +60,7 @@ const StatCards = ({ stats, isLoading }: StatCardsProps) => {
   return (
     <div
       data-ai-section-type="card-stat"
-      className="grid grid-cols-2 gap-4 xl:grid-cols-4"
+      className="grid gap-6 md:grid-cols-2 xl:grid-cols-4"
     >
       {CARDS.map((item) => {
         const rawValue = stats ? stats[item.key] : null;
@@ -74,7 +74,7 @@ const StatCards = ({ stats, isLoading }: StatCardsProps) => {
             to={item.to}
             className="rounded-lg focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-violet"
           >
-            <Card className="h-full bg-card p-3.5 sm:p-5">
+            <Card className="h-full bg-card p-5">
               {isLoading ? (
                 <div className="space-y-2.5">
                   <Skeleton className="h-4 w-24" />
@@ -82,12 +82,12 @@ const StatCards = ({ stats, isLoading }: StatCardsProps) => {
                 </div>
               ) : (
                 <>
-                  <div className="flex items-center justify-between gap-1.5">
+                  <div className="flex items-start justify-between gap-3">
                     <p className="text-[13px] font-medium leading-4">
                       {item.label}
                     </p>
-                    <span className="flex size-7 sm:size-9 shrink-0 items-center justify-center rounded-sm bg-primary/10 text-violet">
-                      <item.icon className="size-4 sm:size-5" aria-hidden="true" />
+                    <span className="flex size-9 shrink-0 items-center justify-center rounded-sm bg-primary/10 text-violet">
+                      <item.icon className="size-5" aria-hidden="true" />
                     </span>
                   </div>
                   <p

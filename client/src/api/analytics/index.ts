@@ -1,4 +1,3 @@
-import type { DispatchAdvice, DispatchInput } from '@shared/workload';
 import { apiRequest } from '../request';
 import type {
   AnalyticsDashboardQuery,
@@ -13,13 +12,5 @@ export function getAnalyticsDashboard(
     url: API_PATHS.analyticsDashboard,
     method: 'GET',
     params: query,
-  });
-}
-
-export function getDispatchAdvice(params: DispatchInput) {
-  return apiRequest<DispatchAdvice>({
-    url: API_PATHS.analyticsDispatch,
-    method: 'GET',
-    params,
   });
 }

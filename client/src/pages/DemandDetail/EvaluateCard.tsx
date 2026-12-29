@@ -38,7 +38,6 @@ import {
 } from '@/components/ui/select';
 import { Textarea } from '@/components/ui/textarea';
 import { UserSelect } from '@/components/business-ui/user-select';
-import { DispatchPanel } from '../Analytics/DispatchPanel';
 import { calcPlannedWorkHours } from '@client/src/utils/work-hours';
 import { UserDisplay } from '@/components/business-ui/user-display';
 import { useTransferApprovalTask } from '@client/src/hooks/use-approvals';
@@ -408,10 +407,6 @@ export const EvaluateCard = ({
 
   const conclusion: EvaluationConclusion = form.watch('conclusion');
   const executionMode: EvaluateFormData['executionMode'] = form.watch('executionMode');
-  const plannedDate = form.watch('plannedLaunchDate');
-  const estimate = form.watch('estimatedWorkload');
-  const selected = form.watch('assigneeId');
-  const capacity = calcPlannedWorkHours(plannedDate);
 
   /** 预填只发生一次，且不覆盖评估人已手选的执行人 */
   useEffect(() => {
@@ -582,6 +577,14 @@ export const EvaluateCard = ({
                           onSelect={(date: Date | undefined) => {
                             const formatted = date ? dayjs(date).format('YYYY-MM-DD') : '';
                             field.onChange(formatted);
+                            if (formatted !== '') {
+                              const autoHours = calcPlannedWorkHours(formatted);
+                              if (autoHours !== null) {
+                                form.setValue('estimatedWorkload', autoHours, {
+                                  shouldValidate: true,
+                                });
+                              }
+                            }
                             setDateOpen(false);
                           }}
                         />
@@ -651,8 +654,7 @@ export const EvaluateCard = ({
                       />
                     </FormControl>
                     <p className="text-[11px] leading-relaxed text-muted-foreground">
-                      只填预计实际投入，调整上线日不会改动工时。
-                      {capacity !== null && `排期上限 ${capacity} 小时（每工作日 8 小时）。`}
+                      选定上线时间后按 8 小时/工作日自动估算（跳过周末与法定节假日），可手动调整
                     </p>
                     <FormMessage />
                   </FormItem>
@@ -670,11 +672,7 @@ export const EvaluateCard = ({
                     <FormControl>
                       <UserSelect
                         value={field.value}
-                        onChange={(value: string | null) => {
-                          prefilledRef.current = true;
-                          setAssigneePrefilled(false);
-                          field.onChange(value);
-                        }}
+                        onChange={(value: string | null) => field.onChange(value)}
                         placeholder="选择负责执行此需求的人员"
                       />
                     </FormControl>
@@ -687,26 +685,6 @@ export const EvaluateCard = ({
                   </FormItem>
                 )}
               />
-
-              {demand.viewerIsAdmin && executionMode === 'internal' && (
-                <DispatchPanel
-                  input={{
-                    demandId: demand.id,
-                    categoryId: demand.categoryId ?? undefined,
-                    hours: estimate,
-                    due: plannedDate || undefined,
-                  }}
-                  selected={selected}
-                  onChoose={(id) => {
-                    prefilledRef.current = true;
-                    setAssigneePrefilled(false);
-                    form.setValue('assigneeId', id, { shouldValidate: true, shouldDirty: true });
-                  }}
-                  onEstimate={(value) => form.setValue('estimatedWorkload', value, {
-                    shouldValidate: true, shouldDirty: true,
-                  })}
-                />
-              )}
 
               <FormField
                 control={form.control}

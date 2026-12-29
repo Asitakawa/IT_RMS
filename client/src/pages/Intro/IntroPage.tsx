@@ -171,7 +171,7 @@ const PageSection: React.FC<{
   shot: string;
   alt: string;
 }> = ({ num, title, path, intro, points, shot, alt }) => (
-  <section className="mt-10 rounded-lg border border-border bg-card p-4 shadow-sm sm:p-6 md:p-7">
+  <section className="mt-10 rounded-lg border border-border bg-card p-6 shadow-sm md:p-7">
     <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
       <span className="tnum text-xs font-bold tracking-[0.2em] text-violet">{num}</span>
       <h3 className="text-lg font-semibold">{title}</h3>
@@ -194,17 +194,17 @@ const PageSection: React.FC<{
 const IntroPage: React.FC = () => {
   return (
     <div className="min-h-screen bg-background">
-      <div className="mx-auto w-full max-w-[960px] px-4 py-6 sm:px-6 md:py-10">
+      <div className="mx-auto w-full max-w-[960px] px-6 py-10 md:py-14">
         <header className="flex flex-wrap items-end justify-between gap-4 border-b border-border/60 pb-6">
           <div>
             <p className="text-xs font-semibold tracking-[0.25em] text-violet">产品介绍</p>
-            <h1 className="mt-2 text-3xl font-bold leading-tight tracking-tight md:text-4xl">IT 需求管理系统</h1>
+            <h1 className="mt-2 text-5xl font-bold tracking-tight md:text-6xl">IT 需求管理系统</h1>
             <p className="mt-3 max-w-xl text-sm leading-relaxed text-muted-foreground">
               把公司各部门对 IT 部门的需求收进一处：从提交、审批、评估到执行、验收，
               全流程线上流转，进度随时可查，关键节点飞书直达。
             </p>
           </div>
-          <div className="flex flex-wrap gap-3">
+          <div className="flex gap-3">
             <Button asChild data-ai-section-type="button">
               <Link to="/demands/new">
                 提交我的第一个需求

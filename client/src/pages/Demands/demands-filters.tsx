@@ -139,12 +139,12 @@ const DemandFilters: React.FC<DemandFiltersProps> = ({
   const active = hasActiveFilters(filters);
 
   return (
-    <div className="grid min-w-0 grid-cols-2 items-center gap-2 sm:flex sm:flex-wrap">
+    <div className="flex flex-wrap items-center gap-2">
       <Input
         aria-label="按编号或标题搜索"
         placeholder="编号/标题搜索"
         value={keywordInput}
-        className="col-span-2 h-9 w-full sm:w-52"
+        className="h-9 w-full sm:w-52"
         onChange={(event) => onKeywordInputChange(event.target.value)}
         onKeyDown={(event) => {
           if (event.key === 'Enter') {
@@ -156,7 +156,7 @@ const DemandFilters: React.FC<DemandFiltersProps> = ({
 
       {lockedStatusLabel ? (
         <span
-          className="flex min-h-9 min-w-0 flex-wrap items-center gap-1.5 rounded-sm border border-border bg-primary/10 px-2.5 text-[13px] font-medium text-violet"
+          className="flex h-9 items-center gap-1.5 rounded-sm border border-border bg-primary/10 px-2.5 text-[13px] font-medium text-violet"
           aria-label={`状态筛选已锁定为 ${lockedStatusLabel}`}
         >
           状态：{lockedStatusLabel}
@@ -172,7 +172,7 @@ const DemandFilters: React.FC<DemandFiltersProps> = ({
             })
           }
         >
-          <SelectTrigger className="h-9 w-full min-w-0 sm:w-auto sm:min-w-[124px]" aria-label="按状态归组筛选">
+          <SelectTrigger className="h-9 min-w-[124px]" aria-label="按状态归组筛选">
             <SelectValue placeholder="全部状态" />
           </SelectTrigger>
           <SelectContent>
@@ -192,7 +192,7 @@ const DemandFilters: React.FC<DemandFiltersProps> = ({
           onFilterChange({ priority: isDemandPriority(value) ? value : 'all' })
         }
       >
-        <SelectTrigger className="h-9 w-full min-w-0 sm:w-auto sm:min-w-[124px]" aria-label="按优先级筛选">
+        <SelectTrigger className="h-9 min-w-[124px]" aria-label="按优先级筛选">
           <SelectValue placeholder="全部优先级" />
         </SelectTrigger>
         <SelectContent>
@@ -205,7 +205,7 @@ const DemandFilters: React.FC<DemandFiltersProps> = ({
         </SelectContent>
       </Select>
 
-      <div className="min-w-0 sm:w-[150px]">
+      <div className="w-[150px]">
         <TreeSelect
           options={categoryOptions}
           value={filters.categoryId || null}
@@ -220,7 +220,7 @@ const DemandFilters: React.FC<DemandFiltersProps> = ({
       </div>
 
       {perspective === 'all' ? (
-        <div className="min-w-0 sm:w-[150px]">
+        <div className="w-[150px]">
           <TreeSelect
             options={departmentOptions}
             value={filters.departmentIds[0] ?? null}
@@ -252,9 +252,9 @@ const DemandFilters: React.FC<DemandFiltersProps> = ({
       ) : null}
 
       {perspective === 'all' ? (
-        <div className="col-span-2 grid min-w-0 grid-cols-[auto_minmax(0,1fr)] items-center gap-2 sm:flex sm:flex-wrap">
+        <div className="flex flex-wrap items-center gap-2">
           <span className="text-[13px] text-muted-foreground">提出人</span>
-          <div className="min-w-0 sm:w-[170px]">
+          <div className="w-[170px]">
             <UserSelect
               value={filters.submitterId || null}
               onChange={(value: string | null) =>
@@ -264,7 +264,7 @@ const DemandFilters: React.FC<DemandFiltersProps> = ({
             />
           </div>
           <span className="text-[13px] text-muted-foreground">执行人</span>
-          <div className="min-w-0 sm:w-[170px]">
+          <div className="w-[170px]">
             <UserSelect
               value={filters.assigneeId || null}
               onChange={(value: string | null) =>
@@ -311,10 +311,9 @@ const DemandFilters: React.FC<DemandFiltersProps> = ({
         </div>
       ) : null}
 
-      <div className="col-span-2 grid min-w-0 grid-cols-[1fr_auto_1fr] items-center gap-1 sm:flex sm:flex-wrap sm:gap-2">
-        <span className="col-span-3 text-[13px] text-muted-foreground">提交时间</span>
+      <div className="flex flex-wrap items-center gap-2">
+        <span className="text-[13px] text-muted-foreground">提交时间</span>
         <DateFilterButton
-          className="min-w-0 max-sm:px-1 max-sm:gap-1 max-sm:justify-center max-sm:[&_svg]:hidden"
           label="提交时间起"
           placeholder="起始日期"
           value={filters.rangeStart}
@@ -322,7 +321,6 @@ const DemandFilters: React.FC<DemandFiltersProps> = ({
         />
         <span className="text-[13px] text-muted-foreground">至</span>
         <DateFilterButton
-          className="min-w-0 max-sm:px-1 max-sm:gap-1 max-sm:justify-center max-sm:[&_svg]:hidden"
           label="提交时间止"
           placeholder="结束日期"
           value={filters.rangeEnd}

@@ -319,13 +319,6 @@ export class AssignExecutionDto implements AssignExecutionRequest {
   @IsInt()
   @Min(0)
   estimatedWorkdays?: number | null;
-
-  @IsOptional()
-  @Type(() => Number)
-  @IsInt()
-  @Min(1)
-  @Max(999)
-  estimatedWorkload?: number;
 }
 
 export class CreateCommentDto implements CreateCommentRequest {

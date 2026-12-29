@@ -30,7 +30,6 @@ const DepartmentChart = ({ stats }: DepartmentChartProps) => {
       backgroundColor: 'transparent',
       tooltip: {
         trigger: 'axis',
-        confine: true,
         axisPointer: { type: 'shadow' },
         textStyle: { color: palette.textMuted },
       },
@@ -50,8 +49,7 @@ const DepartmentChart = ({ stats }: DepartmentChartProps) => {
         axisTick: { show: false },
         axisLabel: {
           color: palette.textMuted,
-          interval: 'auto',
-          hideOverlap: true,
+          interval: 0,
           rotate: departments.length > 5 ? 30 : 0,
           width: 88,
           overflow: 'truncate',

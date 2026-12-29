@@ -51,7 +51,7 @@ interface GuideSectionProps {
 }
 
 const GuideSection: React.FC<GuideSectionProps> = ({ num, title, where, children }) => (
-  <section className="mt-6 rounded-lg border border-border bg-card p-4 shadow-sm sm:p-6 md:p-7">
+  <section className="mt-8 rounded-lg border border-border bg-card p-6 shadow-sm md:p-7">
     <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
       <span className="tnum text-xs font-bold tracking-[0.2em] text-violet">{num}</span>
       <h2 className="text-lg font-semibold">{title}</h2>
@@ -88,11 +88,11 @@ const ResultNote: React.FC<{ label: string; children: ReactNode }> = ({ label, c
 const SopPage: React.FC = () => {
   return (
     <div className="min-h-screen bg-background">
-      <div className="mx-auto w-full max-w-[860px] px-4 py-6 sm:px-6 md:py-10">
+      <div className="mx-auto w-full max-w-[860px] px-6 py-10 md:py-14">
         <header className="flex flex-wrap items-end justify-between gap-4 border-b border-border/60 pb-6">
           <div>
             <p className="text-xs font-semibold tracking-[0.25em] text-violet">IT 需求管理系统</p>
-            <h1 className="mt-2 text-3xl font-bold leading-tight tracking-tight md:text-4xl">员工使用指南</h1>
+            <h1 className="mt-2 text-5xl font-bold tracking-tight">员工使用指南</h1>
             <p className="mt-3 text-sm text-muted-foreground">
               从提交需求到验收完成的完整流程。关键节点会通过飞书通知你，点击通知卡片可直接打开对应需求。
             </p>
@@ -105,7 +105,7 @@ const SopPage: React.FC = () => {
           </Button>
         </header>
 
-        <section className="mt-6 rounded-lg border border-border bg-card p-4 shadow-sm sm:p-6">
+        <section className="mt-8 rounded-lg border border-border bg-card p-6 shadow-sm">
           <ol className="flex flex-col gap-5 sm:grid sm:grid-cols-5 sm:gap-2">
             {FLOW_STEPS.map((step, index) => (
               <li

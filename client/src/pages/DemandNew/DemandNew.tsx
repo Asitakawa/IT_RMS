@@ -72,17 +72,12 @@ const DemandNew: React.FC = () => {
             提交需求
           </h1>
         </div>
-        <div className="flex flex-wrap items-center gap-2">
-          <Button asChild variant="outline" size="sm">
-            <Link to="/assets/new">申请办公资产</Link>
-          </Button>
-          <Button asChild variant="outline" size="sm" className="gap-1.5">
-            <Link to="/demands">
-              <ArrowLeft className="size-4" aria-hidden="true" />
-              返回台账
-            </Link>
-          </Button>
-        </div>
+        <Button asChild variant="outline" size="sm" className="gap-1.5">
+          <Link to="/demands">
+            <ArrowLeft className="size-4" aria-hidden="true" />
+            返回台账
+          </Link>
+        </Button>
       </header>
 
       {draft ? (
@@ -91,7 +86,7 @@ const DemandNew: React.FC = () => {
           className="mt-6 flex flex-wrap items-center gap-3 rounded-lg border border-border bg-muted/60 px-4 py-3"
         >
           <History className="size-4 shrink-0 text-violet" aria-hidden="true" />
-          <div className="min-w-0 flex-1 basis-[180px]">
+          <div className="min-w-0 flex-1">
             <p className="text-[13px] font-medium">检测到未提交的草稿</p>
             <p className="mt-0.5 text-[12px] text-muted-foreground">
               {draft.savedAt
@@ -99,7 +94,7 @@ const DemandNew: React.FC = () => {
                 : '可以恢复上次填写的内容继续编辑'}
             </p>
           </div>
-          <div className="flex flex-wrap items-center gap-2">
+          <div className="flex items-center gap-2">
             <Button type="button" size="sm" variant="outline" onClick={handleDiscardDraft}>
               丢弃草稿
             </Button>
@@ -142,7 +137,7 @@ const DemandNew: React.FC = () => {
 
       <div className="mt-8">
         <Card>
-          <CardContent className="min-w-0 p-4 sm:p-6">
+          <CardContent className="p-6">
             <DemandForm
               restoreDraft={restoreDraft}
               onRestoreApplied={handleRestoreApplied}

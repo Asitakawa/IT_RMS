@@ -17,23 +17,23 @@ const TYPE_CHIP_CLASS =
 
 function CcInboxCard({ item }: { item: CcInboxItem }) {
   return (
-    <Card className="min-w-0 p-4 sm:p-5">
-      <div className="flex flex-wrap items-start justify-between gap-x-4 gap-y-1.5">
+    <Card className="p-5">
+      <div className="flex items-start justify-between gap-4">
         <div className="flex min-w-0 flex-wrap items-center gap-2">
           <span className={TYPE_CHIP_CLASS}>
             {CC_INBOX_TYPE_LABELS[item.type]}
           </span>
           {item.taskTitle && (
-            <span className="truncate text-[13px] text-muted-foreground">
+            <span className="truncate text-13px text-muted-foreground">
               任务：{item.taskTitle}
             </span>
           )}
         </div>
-        <span className="tnum shrink-0 text-[13px] text-muted-foreground">
+        <span className="tnum shrink-0 text-13px text-muted-foreground">
           {dayjs(item.createdAt).format('YYYY-MM-DD HH:mm')}
         </span>
       </div>
-      <div className="mt-3 flex flex-wrap items-center gap-2 text-sm">
+      <div className="mt-3 flex items-center gap-2 text-sm">
         {item.operatorId ? (
           <UserDisplay value={[item.operatorId]} size="small" />
         ) : (
@@ -43,12 +43,12 @@ function CcInboxCard({ item }: { item: CcInboxItem }) {
       </div>
       <Link
         to={`/demands/${item.demandId}`}
-        className="mt-2 line-clamp-2 [overflow-wrap:anywhere] text-sm font-medium text-violet hover:underline"
+        className="mt-2 block truncate text-sm font-medium text-violet hover:underline"
       >
         {item.demandNo} {item.demandTitle}
       </Link>
       {item.note && (
-        <p className="mt-2 break-words text-sm leading-relaxed text-muted-foreground">
+        <p className="mt-2 break-words text-14px leading-relaxed text-muted-foreground">
           {item.note}
         </p>
       )}
@@ -93,7 +93,7 @@ export default function CcInbox() {
         {isLoading ? (
           <CcInboxSkeleton />
         ) : isError ? (
-          <div className="flex flex-col items-center gap-3 rounded-lg border border-dashed px-4 py-10 text-center sm:p-12">
+          <div className="flex flex-col items-center gap-3 rounded-lg border border-dashed p-12 text-center">
             <p className="text-sm text-destructive">
               {error instanceof Error ? error.message : '抄送消息加载失败'}
             </p>
@@ -103,10 +103,10 @@ export default function CcInbox() {
             </Button>
           </div>
         ) : (data?.items.length ?? 0) === 0 ? (
-          <div className="flex flex-col items-center gap-2 rounded-lg border border-dashed px-4 py-10 text-center sm:p-12">
+          <div className="flex flex-col items-center gap-2 rounded-lg border border-dashed p-12 text-center">
             <Inbox className="size-8 text-muted-foreground/60" aria-hidden="true" />
             <p className="text-sm font-medium">还没有收到抄送</p>
-            <p className="text-[13px] text-muted-foreground">
+            <p className="text-13px text-muted-foreground">
               需求抄送、执行结果抄送与进度抄送的消息会归总到这里
             </p>
           </div>
@@ -118,7 +118,7 @@ export default function CcInbox() {
               ))}
             </div>
             {totalPages > 1 && (
-              <div className="mt-6 flex flex-wrap items-center justify-between gap-2">
+              <div className="mt-6 flex items-center justify-between">
                 <Button
                   variant="outline"
                   size="sm"
@@ -128,7 +128,7 @@ export default function CcInbox() {
                   <ChevronLeft className="size-4" aria-hidden="true" />
                   上一页
                 </Button>
-                <span className="tnum text-[13px] text-muted-foreground">
+                <span className="tnum text-13px text-muted-foreground">
                   第 {page} 页，共 {totalPages} 页（{total} 条）
                 </span>
                 <Button

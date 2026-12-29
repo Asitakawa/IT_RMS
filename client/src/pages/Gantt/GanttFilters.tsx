@@ -53,9 +53,9 @@ const GanttFilters = ({
   onReset,
 }: GanttFiltersProps) => {
   return (
-    <Card className="@container min-w-0 p-4 sm:p-5">
-      <div className="grid min-w-0 grid-cols-1 items-end gap-3 @min-[17rem]:grid-cols-2 @lg:grid-cols-3 @min-[48rem]:grid-cols-[repeat(3,minmax(0,1fr))_auto_auto]">
-        <div className="col-span-full min-w-0 space-y-1.5 @lg:col-span-1">
+    <Card className="p-5">
+      <div className="flex flex-wrap items-end gap-3">
+        <div className="w-[150px] space-y-1.5">
           <Label htmlFor="gantt-demand-status">需求状态</Label>
           <Select
             value={demandStatus}
@@ -77,14 +77,14 @@ const GanttFilters = ({
           </Select>
         </div>
 
-        <div className="min-w-0 space-y-1.5">
+        <div className="space-y-1.5">
           <Label htmlFor="gantt-from">提交时间起</Label>
           <Popover>
             <PopoverTrigger asChild>
               <Button
                 id="gantt-from"
                 variant="outline"
-                className="tnum w-full justify-start gap-1 px-2 text-xs font-normal @lg:gap-2 @lg:text-sm"
+                className="w-[150px] justify-start font-normal tnum"
               >
                 <CalendarIcon className="size-3.5" aria-hidden="true" />
                 {from ? dayjs(from).format('YYYY-MM-DD') : '不限'}
@@ -100,14 +100,14 @@ const GanttFilters = ({
           </Popover>
         </div>
 
-        <div className="min-w-0 space-y-1.5">
+        <div className="space-y-1.5">
           <Label htmlFor="gantt-to">提交时间止</Label>
           <Popover>
             <PopoverTrigger asChild>
               <Button
                 id="gantt-to"
                 variant="outline"
-                className="tnum w-full justify-start gap-1 px-2 text-xs font-normal @lg:gap-2 @lg:text-sm"
+                className="w-[150px] justify-start font-normal tnum"
               >
                 <CalendarIcon className="size-3.5" aria-hidden="true" />
                 {to ? dayjs(to).format('YYYY-MM-DD') : '不限'}
@@ -119,7 +119,7 @@ const GanttFilters = ({
           </Popover>
         </div>
 
-        <div className="col-span-full flex min-h-9 items-center gap-1.5 @lg:col-span-2 @min-[48rem]:col-span-1">
+        <div className="flex items-center gap-1.5 pl-1">
           <Switch
             id="gantt-filter-finished"
             checked={includeFinished}
@@ -134,7 +134,7 @@ const GanttFilters = ({
           </Label>
         </div>
 
-        <Button variant="outline" onClick={onReset} className="col-span-full @lg:col-span-1 @lg:justify-self-end">
+        <Button variant="outline" onClick={onReset} className="ml-auto">
           <RotateCcw className="size-4" aria-hidden="true" />
           重置
         </Button>

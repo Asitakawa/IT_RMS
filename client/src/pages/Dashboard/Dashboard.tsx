@@ -41,15 +41,13 @@ const Dashboard = () => {
           </h1>
           <p className="mt-2 text-[13px] leading-5 text-muted-foreground">
             {isLoading ? (
-              <Skeleton className="h-4 w-72 max-w-full" />
+              <Skeleton className="h-4 w-72" />
             ) : (
               <>
                 {buildGreeting(data?.viewerName)}
                 {summaryText !== null ? ' · ' : ''}
                 {summaryText}
-                <span className="tnum block whitespace-nowrap sm:inline">
-                  <span className="hidden sm:inline"> · </span>{formatCnDate(dayjs())}
-                </span>
+                <span className="tnum"> · {formatCnDate(dayjs())}</span>
               </>
             )}
           </p>
@@ -64,7 +62,7 @@ const Dashboard = () => {
             <HelpCircle className="size-4" aria-hidden="true" />
             新手指引
           </Button>
-          <Button asChild className="hidden md:inline-flex">
+          <Button asChild>
             <Link to="/demands/new">
               <Plus className="size-4" aria-hidden="true" />
               提交需求

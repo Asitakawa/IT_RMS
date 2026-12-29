@@ -32,9 +32,9 @@ const STATUS_HINTS: Record<DemandStatus, string> = {
 };
 
 const MetaItem = ({ label, children }: { label: string; children: ReactNode }) => (
-  <div className="flex min-w-0 max-w-full flex-wrap items-center gap-1.5">
+  <div className="flex items-center gap-1.5">
     <span className="text-[12px] text-muted-foreground">{label}</span>
-    <span className="min-w-0 text-[13px] text-foreground [overflow-wrap:anywhere]">{children}</span>
+    <span className="text-[13px] text-foreground">{children}</span>
   </div>
 );
 

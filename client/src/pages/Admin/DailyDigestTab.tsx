@@ -192,18 +192,18 @@ const DailyDigestTab = () => {
           </div>
 
           <div className="flex flex-wrap items-end gap-3">
-            <div className="min-w-0 space-y-2">
+            <div className="space-y-2">
               <Label htmlFor="digest-hour" className="text-[14px] font-medium">
                 发送时间
               </Label>
-              <div className="flex w-56 max-w-full items-center gap-2">
+              <div className="flex items-center gap-2">
                 <Select
                   value={String(sendHour)}
                   onValueChange={(value: string) => setSendHour(Number(value))}
                 >
                   <SelectTrigger
                     id="digest-hour"
-                    className="min-w-0 flex-1"
+                    className="w-[104px]"
                     aria-label="发送时间小时"
                     disabled={saveConfig.isPending}
                   >
@@ -223,7 +223,7 @@ const DailyDigestTab = () => {
                 >
                   <SelectTrigger
                     id="digest-minute"
-                    className="min-w-0 flex-1"
+                    className="w-[104px]"
                     aria-label="发送时间分钟"
                     disabled={saveConfig.isPending}
                   >

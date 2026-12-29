@@ -10,12 +10,6 @@ import { AnalyticsDashboardQueryDto } from './analytics.dto';
 export class AnalyticsController {
   constructor(private readonly analyticsService: AnalyticsService) {}
 
-  @Get('dispatch')
-  @CanRole(['admin', 'super_admin'])
-  dispatch(@Query() query: Record<string, unknown>) {
-    return this.analyticsService.dispatch(query);
-  }
-
   @Get('dashboard')
   @CanRole(['admin', 'super_admin'])
   async dashboard(

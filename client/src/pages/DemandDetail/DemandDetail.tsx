@@ -91,8 +91,8 @@ const DemandDetail = () => {
 
       <QueueBanner demand={data} />
 
-      <div className="grid min-w-0 grid-cols-1 items-start gap-5 xl:grid-cols-[minmax(0,1fr)_minmax(400px,38%)] xl:gap-6">
-        <div className="min-w-0 space-y-5 xl:space-y-6">
+      <div className="grid grid-cols-1 gap-6 lg:grid-cols-3">
+        <div className="space-y-6 lg:col-span-2">
           <DescriptionCard demand={data} />
           {data.attachments.length > 0 ? (
             <AttachmentCard attachments={data.attachments} />
@@ -102,14 +102,14 @@ const DemandDetail = () => {
           <ClosureMaterialsCard demand={data} currentUserId={currentUserId} />
         </div>
 
-        <div className="min-w-0 space-y-5 xl:space-y-6">
+        <div className="space-y-6 lg:sticky lg:top-6 lg:self-start">
           <ActionPanel
             demand={data}
             isSubmitter={isSubmitter}
             currentUserId={currentUserId}
             isManageZone={isManageZone}
           />
-          {data.approvalTasks.length > 0 && <section className="space-y-3 rounded-lg border bg-card p-4 text-sm [overflow-wrap:anywhere]">
+          {data.approvalTasks.length > 0 && <section className="space-y-3 rounded-lg border bg-card p-4 text-sm">
             <strong>审批记录</strong>
             {data.approvalTasks.map(t => <div key={t.id}>
               <div>{t.nodeName} · {({pending:'待处理',approved:'已通过',rejected:'已驳回',skipped:'已跳过'})[t.status]}</div>

@@ -101,7 +101,7 @@ const ExecutionTaskItem = ({
     >
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex min-w-0 flex-wrap items-center gap-2">
-          <span className="min-w-0 text-[14px] font-semibold [overflow-wrap:anywhere]">
+          <span className="text-[14px] font-semibold break-words">
             {execution.taskTitle}
           </span>
           {roundLabel ? (
@@ -111,7 +111,7 @@ const ExecutionTaskItem = ({
           ) : null}
           <ExecutionStatusTag status={execution.status} />
         </div>
-        <div className="flex min-w-0 flex-wrap items-center gap-1 [&_button]:px-2">
+        <div className="flex flex-wrap items-center gap-2">
           {canManageTask && !isDone ? (
             <>
               <Button
@@ -192,7 +192,7 @@ const ExecutionTaskItem = ({
           <span className="text-[12px] text-muted-foreground">执行人</span>
           <UserDisplay value={[execution.assigneeId]} size="small" />
         </div>
-        <div className="flex min-w-0 flex-wrap items-center gap-1.5">
+        <div className="flex items-center gap-1.5">
           <span className="text-[12px] text-muted-foreground">计划周期</span>
           <span className="tnum text-[13px]">
             {formatDateRange(execution.planStart, execution.planEnd)}

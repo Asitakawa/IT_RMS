@@ -93,7 +93,7 @@ export const CommentPanel = ({ demandId, comments }: CommentPanelProps) => {
             aria-invalid={Boolean(errorText)}
             onChange={(event) => setContent(event.target.value)}
           />
-          <div className="flex min-w-0 flex-wrap items-center justify-between gap-3">
+          <div className="flex items-center justify-between gap-3">
             <span className="text-[12px] text-muted-foreground">
               {errorText ? (
                 <span className="font-medium text-destructive">{errorText}</span>

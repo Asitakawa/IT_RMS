@@ -52,7 +52,7 @@ const RecentDemandList = ({
             </Button>
           </div>
         ) : isLoading ? (
-          <div className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,185px),1fr))] gap-4">
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-5">
             {[0, 1, 2, 3, 4].map((index) => (
               <DemandMiniCardSkeleton key={index} />
             ))}
@@ -75,7 +75,7 @@ const RecentDemandList = ({
             </EmptyContent>
           </Empty>
         ) : (
-          <div className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,185px),1fr))] gap-4">
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-5">
             {items.map((demand) => (
               <DemandMiniCard key={demand.id} demand={demand} />
             ))}
