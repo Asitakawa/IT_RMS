@@ -252,9 +252,9 @@ const DemandFilters: React.FC<DemandFiltersProps> = ({
       ) : null}
 
       {perspective === 'all' ? (
-        <div className="flex flex-wrap items-center gap-2">
-          <span className="text-[13px] text-muted-foreground">提出人</span>
-          <div className="w-[170px]">
+        <div className="grid max-w-full grid-cols-[auto_minmax(0,170px)] items-center gap-2 sm:grid-cols-[auto_minmax(0,170px)_auto_minmax(0,170px)]">
+          <span className="whitespace-nowrap text-[13px] text-muted-foreground">提出人</span>
+          <div className="min-w-0">
             <UserSelect
               value={filters.submitterId || null}
               onChange={(value: string | null) =>
@@ -263,8 +263,8 @@ const DemandFilters: React.FC<DemandFiltersProps> = ({
               placeholder="全部提出人"
             />
           </div>
-          <span className="text-[13px] text-muted-foreground">执行人</span>
-          <div className="w-[170px]">
+          <span className="whitespace-nowrap text-[13px] text-muted-foreground">执行人</span>
+          <div className="min-w-0">
             <UserSelect
               value={filters.assigneeId || null}
               onChange={(value: string | null) =>
