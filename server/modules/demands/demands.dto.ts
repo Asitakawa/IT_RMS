@@ -17,6 +17,7 @@ import {
   MaxLength,
   Min,
   ValidateNested,
+  ValidateIf,
 } from 'class-validator';
 import {
   CLOSURE_MATERIAL_CATEGORIES,
@@ -137,7 +138,28 @@ export class UpdateDemandDto implements UpdateDemandRequest {
   departmentId!: string;
 }
 
+class TaskHoursDto {
+  @IsUUID()
+  executionId!: string;
+
+  @IsString()
+  @IsNotEmpty()
+  assigneeId!: string;
+
+  @ValidateIf((_, value) => value !== null)
+  @IsInt()
+  @Min(1)
+  @Max(999)
+  estimatedHours!: number | null;
+}
+
 export class UpdateDemandPlanDto implements UpdateDemandPlanRequest {
+  @IsOptional()
+  @IsArray()
+  @ValidateNested({ each: true })
+  @Type(() => TaskHoursDto)
+  allocations?: TaskHoursDto[];
+
   @IsInt()
   @Min(1)
   @Max(999)
@@ -185,6 +207,18 @@ export class ResubmitDto implements ResubmitRequest {
 }
 
 export class EvaluateDto implements EvaluateRequest {
+  @IsOptional()
+  @IsISO8601({ strict: true, strictSeparator: true })
+  expectedEvaluatedAt?: string;
+
+  @IsOptional()
+  @IsIn(['evaluating', 'on_hold'])
+  expectedStatus?: 'evaluating' | 'on_hold';
+
+  @IsOptional()
+  @IsUUID()
+  expectedTaskId?: string;
+
   @IsIn(EVALUATION_CONCLUSIONS)
   conclusion!: 'execute' | 'on_hold' | 'declined';
 

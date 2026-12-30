@@ -1,6 +1,9 @@
 import { useLocation, useNavigate, useParams } from 'react-router-dom';
 import { FileQuestion } from 'lucide-react';
 import { useCurrentUserProfile } from '@lark-apaas/client-toolkit/hooks/useCurrentUserProfile';
+import { UserDisplay } from '@/components/business-ui/user-display';
+import { SIGN_MODE_NAME } from '@client/src/utils/evaluation-policy';
+import { EVALUATION_CONCLUSION_LABELS } from '@shared/api.interface';
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
 import {
@@ -112,7 +115,18 @@ const DemandDetail = () => {
           {data.approvalTasks.length > 0 && <section className="space-y-3 rounded-lg border bg-card p-4 text-sm">
             <strong>审批记录</strong>
             {data.approvalTasks.map(t => <div key={t.id}>
-              <div>{t.nodeName} · {({pending:'待处理',approved:'已通过',rejected:'已驳回',skipped:'已跳过'})[t.status]}</div>
+              {t.approverType === 'evaluation' ? (
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <span>{t.nodeName} · {SIGN_MODE_NAME[t.signMode]}</span>
+                  {(showEvaluationInternals || currentUserId === t.approverId) &&
+                    <UserDisplay value={[t.approverId]} size="small" />}
+                  <span className="text-xs text-muted-foreground">
+                    {({pending:data.status === 'evaluating' ? '待评估' : '未开始',approved:'已提交',rejected:'已驳回',skipped:'已跳过'})[t.status]}
+                    {t.evaluationConclusion && (showEvaluationInternals || currentUserId === t.approverId) &&
+                      ` · ${EVALUATION_CONCLUSION_LABELS[t.evaluationConclusion]}`}
+                  </span>
+                </div>
+              ) : <div>{t.nodeName} · {({pending:'待处理',approved:'已通过',rejected:'已驳回',skipped:'已跳过'})[t.status]}</div>}
               {t.status === 'skipped' && t.comment && <p className="text-xs text-muted-foreground">{t.comment}</p>}
             </div>)}
           </section>}

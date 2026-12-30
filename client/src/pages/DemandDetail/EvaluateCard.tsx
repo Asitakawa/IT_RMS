@@ -1,4 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
+import { useQueryClient } from '@tanstack/react-query';
+import { isAxiosError } from 'axios';
 import type { CSSProperties } from 'react';
 import dayjs from 'dayjs';
 import { zodResolver } from '@hookform/resolvers/zod';
@@ -44,6 +46,12 @@ import { useTransferApprovalTask } from '@client/src/hooks/use-approvals';
 import { useEvaluateDemand } from '@client/src/hooks/use-demands';
 import { useResolveExecutionAssignee } from '@client/src/hooks/use-admin-config';
 import { extractApiErrorMessage } from '@client/src/utils/api-error';
+import {
+  currentEvaluations,
+  evaluationReceipt,
+  SIGN_MODE_NAME,
+  SIGN_MODE_RULE,
+} from '@client/src/utils/evaluation-policy';
 import type {
   ApprovalTaskItem,
   ApprovalTransferRequest,
@@ -71,9 +79,9 @@ interface EvaluateCardProps {
 
 /** 三去向的说明文案，帮评估人一次选对 */
 const CONCLUSION_HINTS: Record<EvaluationConclusion, string> = {
-  execute: '评估可做，指定执行人与上线计划后直接进入执行',
-  on_hold: '暂缓推进，记录原因与对接人后保持暂定',
-  declined: '不做，记录理由后需求结束',
+  execute: '指定执行人、预期工时和上线计划',
+  on_hold: '记录暂缓原因和对接人',
+  declined: '说明不予执行的理由',
 };
 
 const evaluateSchema = z
@@ -135,22 +143,11 @@ const evaluateSchema = z
 
 type EvaluateFormData = z.infer<typeof evaluateSchema>;
 
-const CONCLUSION_SUCCESS_TEXT: Record<EvaluationConclusion, string> = {
-  execute: '评估完成，需求进入执行',
-  on_hold: '已标记为暂定挂起',
-  declined: '已记录评估结论：不予执行',
-};
-
 /* ===== 评估状态行 + 转交评估 ===== */
-
-/** 签批模式短标签，完整说明放 title */
-const SIGN_MODE_SHORT_LABELS: Record<EvaluationSignMode, string> = {
-  any: '或签',
-  all: '并签',
-};
 
 interface TransferEvaluationDialogProps {
   task: ApprovalTaskItem;
+  evaluatorIds: string[];
   open: boolean;
   onOpenChange: (open: boolean) => void;
 }
@@ -164,6 +161,7 @@ type TransferFormData = z.infer<typeof transferSchema>;
 
 const TransferEvaluationDialog = ({
   task,
+  evaluatorIds,
   open,
   onOpenChange,
 }: TransferEvaluationDialogProps) => {
@@ -175,8 +173,8 @@ const TransferEvaluationDialog = ({
   });
 
   const onSubmit = form.handleSubmit(async (data: TransferFormData) => {
-    if (data.toUserId === task.approverId) {
-      form.setError('toUserId', { message: '转交对象不能是当前评估人' });
+    if (evaluatorIds.includes(data.toUserId)) {
+      form.setError('toUserId', { message: '请选择未参加本轮评估的同事' });
       return;
     }
     const body: ApprovalTransferRequest = { toUserId: data.toUserId };
@@ -205,7 +203,8 @@ const TransferEvaluationDialog = ({
         <DialogHeader>
           <DialogTitle>转交评估</DialogTitle>
           <DialogDescription>
-            转交后由新评估人提交评估结论（{task.nodeName}），原评估人不再可提交。
+            新评估人接手本次评估，原评估人将无法提交。
+            {task.signMode === 'all' && '转交后保留原有的方案采用顺序。'}
           </DialogDescription>
         </DialogHeader>
 
@@ -224,6 +223,7 @@ const TransferEvaluationDialog = ({
                       value={field.value ? field.value : null}
                       onChange={(value: string | null) => field.onChange(value ?? '')}
                       placeholder="请选择新评估人"
+                      getOptionDisabled={user => evaluatorIds.includes(user.id)}
                     />
                   </FormControl>
                   <FormMessage />
@@ -270,37 +270,19 @@ const TransferEvaluationDialog = ({
   );
 };
 
-interface EvaluationStatusRowProps {
-  demand: DemandDetail;
-  currentUserId?: string;
-}
-
 /** 评估状态行：全部评估人 + 各自任务状态 + 签批模式 + 转交入口（评估人本人 ∨ admin） */
-const EvaluationStatusRow = ({
+export const EvaluationStatusRow = ({
   demand,
   currentUserId,
-}: EvaluationStatusRowProps) => {
-  const [transferOpen, setTransferOpen] = useState<boolean>(false);
-  const evaluationTasks: ApprovalTaskItem[] = demand.approvalTasks.filter(
-    (item: ApprovalTaskItem) => item.approverType === 'evaluation',
-  );
-  const pendingTasks: ApprovalTaskItem[] = evaluationTasks.filter(
-    (item: ApprovalTaskItem) => item.status === 'pending',
-  );
-  const viewerId: string | null = currentUserId ?? null;
-  const ownPendingTask: ApprovalTaskItem | undefined =
-    viewerId === null
-      ? undefined
-      : pendingTasks.find(
-          (item: ApprovalTaskItem) => item.approverId === viewerId,
-        );
-  /** 评估人转交自己的任务；admin 兜底转交任一 pending 评估任务 */
-  const transferTask: ApprovalTaskItem | undefined =
-    ownPendingTask ?? (demand.viewerIsAdmin ? pendingTasks[0] : undefined);
+}: EvaluateCardProps) => {
+  const [transferId, setTransferId] = useState<string | null>(null);
+  const evaluationTasks = currentEvaluations(demand.approvalTasks);
+  const pending = evaluationTasks.filter(task => task.status === 'pending');
+  const transferTask = pending.find(task => task.id === transferId);
+  const submitted = evaluationTasks.filter(task => task.status === 'approved').length;
+  if (!pending.length || demand.status !== 'evaluating') return null;
 
-  if (evaluationTasks.length === 0) return null;
-
-  const signMode: EvaluationSignMode = evaluationTasks[0].signMode;
+  const signMode: EvaluationSignMode = pending[0].signMode;
 
   return (
     <div className="space-y-2 rounded-sm border border-border bg-muted/50 p-3">
@@ -314,24 +296,16 @@ const EvaluationStatusRow = ({
             className="text-[11px] font-normal"
             title={EVALUATION_SIGN_MODE_LABELS[signMode]}
           >
-            {SIGN_MODE_SHORT_LABELS[signMode]}
+            {SIGN_MODE_NAME[signMode]}
           </Badge>
         </div>
-        {transferTask ? (
-          <Button
-            type="button"
-            variant="outline"
-            size="sm"
-            onClick={() => setTransferOpen(true)}
-          >
-            <ArrowRightLeft className="size-3.5" aria-hidden="true" />
-            转交评估
-          </Button>
-        ) : null}
+        {signMode === 'all' && <span className="tnum text-xs text-violet">
+          已提交 {submitted}/{submitted + pending.length}
+        </span>}
       </div>
-
+      <p className="text-xs leading-relaxed text-muted-foreground">{SIGN_MODE_RULE[signMode]}</p>
       <ul className="space-y-1.5">
-        {evaluationTasks.map((item: ApprovalTaskItem) => {
+        {evaluationTasks.map((item: ApprovalTaskItem, index) => {
           const statusColorVar: string =
             item.status === 'pending'
               ? 'var(--status-pending)'
@@ -341,7 +315,10 @@ const EvaluationStatusRow = ({
               key={item.id}
               className="flex flex-wrap items-center justify-between gap-2"
             >
-              <UserDisplay value={[item.approverId]} size="small" />
+              <div className="flex min-w-0 items-center gap-1">
+                {signMode === 'all' && <span className="tnum text-xs text-violet">{index + 1}.</span>}
+                <UserDisplay value={[item.approverId]} size="small" />
+              </div>
               <span className="flex items-center gap-1.5">
                 <span
                   className="status-tag"
@@ -349,13 +326,22 @@ const EvaluationStatusRow = ({
                     { '--status-color': statusColorVar } as CSSProperties
                   }
                 >
-                  {item.status === 'pending' ? '待评估' : '已提交'}
+                  {item.status === 'pending' ? '待评估' : item.status === 'skipped' ? '已跳过' : '已提交'}
                 </span>
                 {item.evaluationConclusion ? (
                   <span className="text-[11px] text-muted-foreground">
                     {EVALUATION_CONCLUSION_LABELS[item.evaluationConclusion]}
                   </span>
                 ) : null}
+                {item.status === 'pending' && !demand.archived &&
+                  (demand.viewerIsAdmin || currentUserId === item.approverId) && (
+                    <Button type="button" variant="outline" size="sm" className="px-2"
+                      aria-label={`转交第 ${index + 1} 位评估人的任务`}
+                      onClick={() => setTransferId(item.id)}>
+                      <ArrowRightLeft className="size-3.5" aria-hidden="true" />
+                      转交
+                    </Button>
+                  )}
               </span>
             </li>
           );
@@ -365,8 +351,9 @@ const EvaluationStatusRow = ({
       {transferTask ? (
         <TransferEvaluationDialog
           task={transferTask}
-          open={transferOpen}
-          onOpenChange={setTransferOpen}
+          evaluatorIds={evaluationTasks.map(task => task.approverId)}
+          open
+          onOpenChange={open => { if (!open) setTransferId(null); }}
         />
       ) : null}
     </div>
@@ -378,6 +365,7 @@ export const EvaluateCard = ({
   currentUserId,
 }: EvaluateCardProps) => {
   const evaluate = useEvaluateDemand();
+  const queryClient = useQueryClient();
   const [dateOpen, setDateOpen] = useState<boolean>(false);
 
   /** 按分类自动匹配默认执行人（后台执行人划分规则） */
@@ -421,7 +409,13 @@ export const EvaluateCard = ({
   }, [suggestedAssignee.data, form]);
 
   const onSubmit = form.handleSubmit(async (data: EvaluateFormData) => {
+    const myTask = currentEvaluations(demand.approvalTasks).find(
+      task => task.status === 'pending' && task.approverId === currentUserId,
+    );
     const body: EvaluateRequest = {
+      expectedStatus: isReevaluate ? 'on_hold' : 'evaluating',
+      expectedTaskId: isReevaluate ? undefined : myTask?.id,
+      expectedEvaluatedAt: isReevaluate ? demand.evaluatedAt ?? undefined : undefined,
       conclusion: data.conclusion,
       evaluationFeedback: data.evaluationFeedback.trim(),
     };
@@ -442,9 +436,12 @@ export const EvaluateCard = ({
     }
 
     try {
-      await evaluate.mutateAsync({ id: demand.id, body });
-      toast.success(CONCLUSION_SUCCESS_TEXT[data.conclusion]);
+      const result = await evaluate.mutateAsync({ id: demand.id, body });
+      toast.success(evaluationReceipt(result.status));
     } catch (error) {
+      if (isAxiosError(error) && [403, 409].includes(error.response?.status ?? 0)) {
+        void queryClient.invalidateQueries({ queryKey: ['demand', demand.id] });
+      }
       toast.error(extractApiErrorMessage(error, '评估提交失败，请稍后重试'));
     }
   });
@@ -460,7 +457,7 @@ export const EvaluateCard = ({
         </h3>
         <p className="text-[12px] leading-relaxed text-muted-foreground">
           {isReevaluate
-            ? '该需求已暂定挂起，可沿用上次评估内容，也可改判去向。仅 IT 评估人可提交。'
+            ? '上次方案的评估人或管理员可重新评估。提交后直接采用本次方案，保留原评估记录。'
             : '给出评估结论与需求反馈，按去向补充必填信息。仅 IT 评估人可提交。'}
         </p>
       </div>
@@ -804,7 +801,7 @@ export const EvaluateCard = ({
           />
 
           <Button type="submit" className="w-full" disabled={evaluate.isPending}>
-            {evaluate.isPending ? '提交中…' : isReevaluate ? '提交重议结果' : '提交评估'}
+            {evaluate.isPending ? '提交中…' : isReevaluate ? '提交重评结果' : '提交评估'}
           </Button>
         </form>
       </Form>

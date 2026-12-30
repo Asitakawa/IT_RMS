@@ -89,6 +89,8 @@ interface MatchedFlow {
 /** 运行时审批链：提交/编辑时解析，一次性生成全部节点任务；评估节点展开为 N 个同序任务 */
 export interface ApprovalChainNode {
   skip?: string;
+  /** 同一评估节点内的配置顺序，任务转交后沿用原位次。 */
+  evaluationPayload?: { evaluatorOrder: number };
   nodeOrder: number;
   nodeName: string;
   approverType: ApproverType | 'evaluation';
@@ -207,8 +209,11 @@ export class ApprovalsService {
     const policy = flow.evaluationScopes.map(id => policies.find(p => p.scope === id)).find(Boolean);
     const users = [...new Set(policy?.ids?.length ? policy.ids : await this.resolveDefaultEvaluators(reader))];
     if (!users.length) throw new BadRequestException('没有可用的 IT 评估人，请在后台「评估人配置」中设置后重试');
-    return users.map(id => ({nodeOrder: order, nodeName: 'IT 评估', approverType: 'evaluation',
-      approverUserId: id, signMode: policy?.mode === 'all' ? 'all' : 'any'}));
+    return users.map((id, index) => ({
+      nodeOrder: order, nodeName: 'IT 评估', approverType: 'evaluation',
+      approverUserId: id, signMode: policy?.mode === 'all' ? 'all' : 'any',
+      evaluationPayload: { evaluatorOrder: index + 1 },
+    }));
   }
 
   private async enterEvaluation(tx: TxClient, demand: DemandRow): Promise<ApprovalTaskRow[]> {
@@ -220,6 +225,7 @@ export class ApprovalsService {
     return tx.insert(approvalTasks).values(plan.map(n => ({
       demandId: demand.id, nodeOrder: n.nodeOrder, nodeName: n.nodeName,
       approverType: n.approverType, approverUser: n.approverUserId, signMode: n.signMode, status: 'pending',
+      evaluationPayload: n.evaluationPayload,
     }))).returning();
   }
 
@@ -476,15 +482,20 @@ export class ApprovalsService {
     return this.buildSummary(demand.id, caller);
   }
 
-  private async guardTransfer(task: ApprovalTaskRow, demand: DemandRow, target: string) {
+  private async guardTransfer(
+    task: ApprovalTaskRow, demand: DemandRow, target: string,
+    reader: Pick<TxClient, 'select'> = this.db,
+  ) {
     if (!target.trim() || target !== target.trim() || target === task.approverUser || target === demand.submitter)
       throw new BadRequestException('不能转交给本人或需求提交人');
-    const related = await this.db.select().from(approvalTasks)
+    const related = await reader.select().from(approvalTasks)
       .where(eq(approvalTasks.demandId, demand.id));
     if (related.some(t => t.status === 'pending' && t.nodeOrder < task.nodeOrder))
       throw new ConflictException('尚未轮到该节点');
-    if (related.some(t => t.approverUser === target && (t.approverType === 'evaluation') ===
-        (task.approverType === 'evaluation') && ['approved','pending'].includes(t.status)))
+    if (related.some(t => t.approverUser === target && ['approved','pending'].includes(t.status) &&
+        (task.approverType === 'evaluation'
+          ? t.approverType === 'evaluation' && t.nodeOrder === task.nodeOrder
+          : t.approverType !== 'evaluation')))
       throw new ConflictException('接收人已处理或已有同类任务');
   }
 
@@ -512,7 +523,7 @@ export class ApprovalsService {
     }
 
     const toUserId: string = dto.toUserId;
-    await this.guardTransfer(task, demand, toUserId);
+    if (!isEvaluationTask) await this.guardTransfer(task, demand, toUserId);
     const userNames: Map<string, string> = await resolveUserNames(this.authService, [
       task.approverUser,
       toUserId,
@@ -526,6 +537,15 @@ export class ApprovalsService {
       : `转交给 ${toName}`;
 
     await this.db.transaction(async (tx) => {
+      if (isEvaluationTask) {
+        // 与提交评估共用同一把需求行锁，防止同时转交给同一人或转交已结束的任务。
+        const [current] = await tx.select().from(demands)
+          .where(eq(demands.id, demand.id)).for('update');
+        if (current?.status !== 'evaluating' || current.archived) {
+          throw new ConflictException('当前需求不可转交评估任务，请刷新后重试');
+        }
+        await this.guardTransfer(task, current, toUserId, tx);
+      }
       const updated = await tx
         .update(approvalTasks)
         .set({ approverUser: toUserId, updatedAt: new Date(), updatedBy: caller.userId })
@@ -827,6 +847,7 @@ export class ApprovalsService {
               approverUser: node.approverUserId,
               status: node.skip ? 'skipped' : 'pending', comment: node.skip, actedAt: node.skip ? new Date() : null,
               signMode: node.signMode,
+              evaluationPayload: node.evaluationPayload,
             })),
           );
         } else {

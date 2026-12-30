@@ -6,7 +6,6 @@ import { z } from 'zod';
 import { CalendarIcon } from 'lucide-react';
 import { toast } from 'sonner';
 import { UserSelect } from '@/components/business-ui/user-select';
-import type { User } from '@/components/business-ui/user-select';
 import { Button } from '@/components/ui/button';
 import { Calendar } from '@/components/ui/calendar';
 import {
@@ -109,6 +108,7 @@ const assigneeSchema = z
     planStart: z.string(),
     planEnd: z.string(),
     estimatedWorkdays: z.string().trim(),
+    estimatedHours: z.string().trim().regex(/^([1-9]\d{0,2})?$/, '请填写 1 至 999 的整数或留空'),
   })
   .refine(
     (data) =>
@@ -121,8 +121,8 @@ const assigneeSchema = z
     (data) =>
       data.estimatedWorkdays === '' ||
       (/^\d+$/.test(data.estimatedWorkdays) &&
-        Number(data.estimatedWorkdays) >= 1),
-    { message: '预计工作日请填写不小于 1 的整数', path: ['estimatedWorkdays'] },
+        Number(data.estimatedWorkdays) >= 1 && Number(data.estimatedWorkdays) <= 365),
+    { message: '预计工作日请填写 1 至 365 的整数', path: ['estimatedWorkdays'] },
   );
 
 type AssigneeFormData = z.infer<typeof assigneeSchema>;
@@ -144,6 +144,7 @@ export const AddAssigneeDialog = ({
       planStart: todayDateString(),
       planEnd: '',
       estimatedWorkdays: '',
+      estimatedHours: '',
     },
   });
 
@@ -156,7 +157,7 @@ export const AddAssigneeDialog = ({
     if (planEndValue) return planEndValue;
     if (!/^\d+$/.test(workdaysValue)) return null;
     const workdays: number = Number(workdaysValue);
-    if (workdays < 1) return null;
+    if (workdays < 1 || workdays > 365) return null;
     return addBusinessDays(planStartValue || todayDateString(), workdays);
   }, [planStartValue, planEndValue, workdaysValue]);
 
@@ -170,6 +171,7 @@ export const AddAssigneeDialog = ({
     const body: AddExecutionAssigneeRequest = {
       assigneeId: data.assigneeId,
       taskTitle: data.taskTitle.trim(),
+      estimatedHours: data.estimatedHours ? Number(data.estimatedHours) : null,
       planStart: data.planStart ? data.planStart : null,
       planEnd: data.planEnd ? data.planEnd : null,
       estimatedWorkdays:
@@ -213,9 +215,7 @@ export const AddAssigneeDialog = ({
                       value={field.value || null}
                       onChange={(value: string | null) => field.onChange(value ?? '')}
                       placeholder="搜索并选择执行人"
-                      getOptionDisabled={(user: User) =>
-                        existingAssigneeIds.includes(user.user_id ?? '')
-                      }
+                      getOptionDisabled={user => existingAssigneeIds.includes(user.id)}
                     />
                   </FormControl>
                   <FormMessage />
@@ -243,6 +243,22 @@ export const AddAssigneeDialog = ({
               )}
             />
 
+            <FormField
+              control={form.control}
+              name="estimatedHours"
+              render={({ field }) => (
+                <FormItem>
+                  <FormLabel>个人预期工时（小时）</FormLabel>
+                  <FormControl>
+                    <Input type="number" min={1} max={999} placeholder="留空自动分配" {...field} />
+                  </FormControl>
+                  <p className="text-xs text-muted-foreground">
+                    从整单预期中分配，不增加总工时。可在「调整计划」重新分配。
+                  </p>
+                  <FormMessage />
+                </FormItem>
+              )}
+            />
             <div className="flex flex-wrap gap-3">
               <FormField
                 control={form.control}
@@ -288,12 +304,12 @@ export const AddAssigneeDialog = ({
               name="estimatedWorkdays"
               render={({ field }) => (
                 <FormItem>
-                  <FormLabel>预计工作日</FormLabel>
+                  <FormLabel>预计工作日（仅用于排期）</FormLabel>
                   <FormControl>
                     <Input
                       type="number"
                       min={1}
-                      max={999}
+                      max={365}
                       placeholder="如：5（跳过周末）"
                       {...field}
                     />

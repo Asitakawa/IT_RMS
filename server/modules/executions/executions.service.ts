@@ -31,6 +31,9 @@ import {
   type DemandViewer,
 } from '@server/common/demand-visibility';
 import { writeDemandStatusLog } from '@server/common/demand-status-log';
+import { lockExecutionPlan } from '@server/common/execution-plan';
+import { extractPostgresErrorCode } from '@server/common/utils/postgres-error';
+import { allocateTaskHours } from '@shared/task-hours';
 import { resolveUserNames } from '@server/common/user-names';
 import {
   demandExecutionLogs,
@@ -320,12 +323,20 @@ export class ExecutionsService {
     patch.updatedBy = userId;
 
     const outcome: UpdateOutcome = await this.db.transaction(async (tx): Promise<UpdateOutcome> => {
+      // 同单的多位执行人同时完成时，后一笔必须能看见前一笔的实报和完成状态。
+      const [locked] = await tx.select({
+        status: demands.status, archived: demands.archived, closureMaterials: demands.closureMaterials,
+      }).from(demands).where(eq(demands.id, current.demandId)).for('update');
+      if (!locked || locked.archived || locked.status !== current.demandStatus) {
+        throw new ConflictException('需求状态已变化，请刷新后重试');
+      }
       const updated: { id: string }[] = await tx
         .update(demandExecutions)
         .set(patch)
-        .where(eq(demandExecutions.id, id))
+        .where(and(eq(demandExecutions.id, id), eq(demandExecutions.assignee, userId),
+          eq(demandExecutions.status, current.status)))
         .returning({ id: demandExecutions.id });
-      if (updated.length === 0) throw new NotFoundException('执行任务不存在');
+      if (updated.length === 0) throw new ConflictException('执行任务已变化，请刷新后重试');
 
       await tx.insert(demandExecutionLogs).values({
         executionId: id,
@@ -343,8 +354,9 @@ export class ExecutionsService {
 
       const deliverables = dto.deliverables ?? [];
       if (nextStatus === 'done' && deliverables.length > 0) {
+        const materials = normalizeClosureMaterials(locked.closureMaterials);
         const existingUrls: Set<string> = new Set(
-          current.closureMaterials.map((material: ClosureMaterial) => material.url),
+          materials.map((material: ClosureMaterial) => material.url),
         );
         const appended: ClosureMaterial[] = deliverables
           .filter((item: Attachment) => !existingUrls.has(item.url))
@@ -358,7 +370,7 @@ export class ExecutionsService {
           await tx
             .update(demands)
             .set({
-              closureMaterials: [...current.closureMaterials, ...appended],
+              closureMaterials: [...materials, ...appended],
               updatedAt: new Date(),
               updatedBy: userId,
             })
@@ -394,7 +406,7 @@ export class ExecutionsService {
 
       const acceptanceUpdated: { id: string }[] = await tx
         .update(demands)
-        .set({ status: 'pending_acceptance' })
+        .set({ status: 'pending_acceptance', updatedAt: new Date(), updatedBy: userId })
         .where(and(eq(demands.id, current.demandId), eq(demands.status, 'in_progress')))
         .returning({ id: demands.id });
       if (acceptanceUpdated.length === 0) throw new ConflictException('需求状态已变更，请刷新后重试');
@@ -573,52 +585,69 @@ export class ExecutionsService {
       throw new ConflictException('仅执行中的需求可增加执行人');
     }
 
-    const existingRows: { assignee: string }[] = await this.db
-      .select({ assignee: demandExecutions.assignee })
-      .from(demandExecutions)
-      .where(
-        and(
-          eq(demandExecutions.demandId, current.demandId),
-          ne(demandExecutions.status, 'done'),
-        ),
-      );
-    const existingAssigneeIds: string[] = existingRows.map(
-      (row: { assignee: string }) => row.assignee,
-    );
-    if (existingAssigneeIds.includes(dto.assigneeId)) {
-      throw new BadRequestException('该成员已是本需求的执行人，不可重复指派');
+    const estimatedHours = dto.estimatedHours ?? null;
+    if (estimatedHours !== null && (!Number.isInteger(estimatedHours) || estimatedHours < 1 || estimatedHours > 999)) {
+      throw new BadRequestException('个人预期须为 1 至 999 的整数或留空');
     }
-
-    const inserted: { id: string }[] = await this.db
-      .insert(demandExecutions)
-      .values({
+    const newExecutionId = await this.db.transaction(async tx => {
+      const [demand] = await tx.select({
+        status: demands.status, archived: demands.archived, estimatedWorkload: demands.estimatedWorkload,
+        updatedAt: demands.updatedAt,
+      }).from(demands).where(eq(demands.id, current.demandId)).for('update');
+      if (!demand || demand.archived || demand.status !== 'in_progress') {
+        throw new ConflictException('需求已变更，请刷新后重试');
+      }
+      const tasks = await lockExecutionPlan(tx, current.demandId);
+      const source = tasks.find(task => task.id === id && task.status !== 'done');
+      if (!source || (source.assignee !== userId && !isAdminRoles(viewerRoles))) {
+        throw new ConflictException('原任务已完成或已转交，请刷新后重试');
+      }
+      if (tasks.some(task => task.status !== 'done' && task.assignee === dto.assigneeId)) {
+        throw new BadRequestException('该成员已是本需求的执行人，不可重复指派');
+      }
+      const plan = allocateTaskHours(demand.estimatedWorkload ?? 0, [
+        ...tasks,
+        { id: 'new', round: source.round, status: 'pending', estimatedHours, actualWorkdays: null },
+      ]);
+      if (plan.error) throw new BadRequestException(plan.error);
+      if (estimatedHours === null && plan.available > 0 && plan.specified === plan.available) {
+        throw new BadRequestException('工时已全部指定，请先在「调整计划」留空一项自动分配，再增加执行人');
+      }
+      const [created] = await tx.insert(demandExecutions).values({
         demandId: current.demandId,
         taskTitle: dto.taskTitle,
         assignee: dto.assigneeId,
         planStart: dto.planStart ?? todayInShanghai(),
         planEnd: dto.planEnd ?? null,
         estimatedWorkdays: dto.estimatedWorkdays ?? null,
+        estimatedHours,
         status: 'pending',
         progress: 0,
-      })
-      .returning({ id: demandExecutions.id });
-    if (inserted.length === 0) throw new ConflictException('执行任务创建失败');
-    const newExecutionId: string = inserted[0].id;
-
-    await this.db.insert(demandExecutionLogs).values({
-      executionId: newExecutionId,
-      demandId: current.demandId,
-      action: 'assignee_add',
-      operator: userId,
-      fromStatus: null,
-      toStatus: 'pending',
-      fromProgress: null,
-      toProgress: 0,
-      note: `新增执行人，独立安排任务「${dto.taskTitle}」（并行于「${current.taskTitle}」）`,
-      mentionedUsers: [],
-      ccUsers: [],
+      }).returning({ id: demandExecutions.id });
+      if (!created) throw new ConflictException('执行任务创建失败');
+      await tx.update(demands).set({
+        updatedAt: new Date(Math.max(Date.now(), demand.updatedAt.getTime() + 1)), updatedBy: userId,
+      }).where(eq(demands.id, current.demandId));
+      await tx.insert(demandExecutionLogs).values({
+        executionId: created.id,
+        demandId: current.demandId,
+        action: 'assignee_add',
+        operator: userId,
+        fromStatus: null,
+        toStatus: 'pending',
+        fromProgress: null,
+        toProgress: 0,
+        note: `新增执行人，独立安排任务「${dto.taskTitle}」（并行于「${current.taskTitle}」）`,
+        mentionedUsers: [],
+        ccUsers: [],
+      });
+      return created.id;
+    }).catch((error: unknown) => {
+      if (extractPostgresErrorCode(error) === '55P03') {
+        throw new ConflictException('执行任务正在变更，请刷新后重试');
+      }
+      throw error;
     });
-
     const receiverIds: string[] = uniqueUserIds([
       dto.assigneeId,
       current.submitter,
@@ -829,9 +858,10 @@ export class ExecutionsService {
         updatedAt: new Date(),
         updatedBy: userId,
       })
-      .where(eq(demandExecutions.id, id))
+      .where(and(eq(demandExecutions.id, id), eq(demandExecutions.assignee, current.assignee),
+        ne(demandExecutions.status, 'done')))
       .returning({ id: demandExecutions.id });
-    if (updated.length === 0) throw new NotFoundException('执行任务不存在');
+    if (updated.length === 0) throw new ConflictException('任务已完成或已转交，请刷新后重试');
 
     await writeDemandStatusLog(this.db, {
       demandId: current.demandId,

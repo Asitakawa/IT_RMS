@@ -50,6 +50,7 @@ import {
   updateApprovalNode,
 } from '@client/src/api/approvals';
 import { extractApiErrorMessage } from '@client/src/utils/api-error';
+import { SIGN_MODE_NAME, SIGN_MODE_RULE } from '@client/src/utils/evaluation-policy';
 import type {
   ApprovalFlowDetail,
   ApprovalNodeDetail,
@@ -268,6 +269,15 @@ const NodeDialog = ({
   const [approverUserId, setApproverUserId] = useState<string>('');
   const [enabled, setEnabled] = useState<boolean>(true);
   const [evaluatorIds, setEvaluatorIds] = useState<string[]>([]);
+  const moveEvaluator = (index: number, offset: -1 | 1) => {
+    setEvaluatorIds(ids => {
+      const next = index + offset;
+      if (next < 0 || next >= ids.length) return ids;
+      const ordered = [...ids];
+      [ordered[index], ordered[next]] = [ordered[next], ordered[index]];
+      return ordered;
+    });
+  };
   const [signMode, setSignMode] = useState<EvaluationSignMode>('any');
   const [submitError, setSubmitError] = useState<string>('');
   /** 评估表单：编辑评估人配置，或新增时选择 IT 评估类型 */
@@ -333,7 +343,7 @@ const NodeDialog = ({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent>
+      <DialogContent className="max-h-[90dvh] overflow-y-auto">
         <DialogHeader>
           <DialogTitle>
             {isEvaluationForm
@@ -346,7 +356,7 @@ const NodeDialog = ({
           </DialogTitle>
           <DialogDescription>
             {isEvaluationForm
-              ? '需求建立审批链时锁定评估人，业务审批结束后开放评估待办并发出提醒。配置变更适用于之后建立的审批链。'
+              ? '建立审批链时锁定评估人、签批模式和顺序。调整仅影响之后建立的审批链。'
               : '指定审批人按配置顺序处理，IT 评估请在「评估人配置」中维护。'}
           </DialogDescription>
         </DialogHeader>
@@ -372,17 +382,18 @@ const NodeDialog = ({
                 <UserSelect
                   multiple
                   value={evaluatorIds}
-                  onChange={setEvaluatorIds}
+                  onChange={(ids: string[]) => setEvaluatorIds([...new Set(ids)])}
                   placeholder="选择评估人，可多选"
                 />
-                <p className="text-[12px] text-muted-foreground">
-                  未配置评估人时，默认由数字化运营部负责人评估。
-                </p>
+                {!evaluatorIds.length && <p className="text-[12px] text-muted-foreground">
+                  未选择评估人，默认由数字化运营部负责人评估。
+                </p>}
               </div>
 
               <div className="space-y-1.5">
-                <Label>签批模式</Label>
+                <Label id="evaluation-mode-label">签批模式</Label>
                 <RadioGroup
+                  aria-labelledby="evaluation-mode-label"
                   value={signMode}
                   onValueChange={(value: string) => {
                     const next: EvaluationSignMode | undefined =
@@ -407,7 +418,34 @@ const NodeDialog = ({
                     </div>
                   ))}
                 </RadioGroup>
+                <p className="rounded-md bg-secondary p-2.5 text-xs leading-relaxed" aria-live="polite">
+                  {SIGN_MODE_RULE[signMode]}
+                </p>
               </div>
+              {signMode === 'all' && evaluatorIds.length > 1 && (
+                <div className="space-y-1.5">
+                  <p className="text-sm font-medium">方案采用顺序</p>
+                  <p className="text-xs text-muted-foreground">
+                    第 1 位优先。所有人可同时评估，提交先后不影响排名。
+                  </p>
+                  <ol className="divide-y divide-border rounded-md border border-border">
+                    {evaluatorIds.map((id, index) => (
+                      <li key={id} className="flex items-center gap-2 px-2 py-1">
+                        <span className="tnum w-5 shrink-0 text-center text-sm font-medium text-violet">{index + 1}</span>
+                        <UserDisplay className="min-w-0 flex-1" value={[id]} size="small" />
+                        <div className="flex shrink-0 gap-1">
+                          <Button type="button" variant="ghost" size="sm" className="px-2"
+                            aria-label={`上移第 ${index + 1} 位评估人`} disabled={index === 0 || saveNode.isPending}
+                            onClick={() => moveEvaluator(index, -1)}>上移</Button>
+                          <Button type="button" variant="ghost" size="sm" className="px-2"
+                            aria-label={`下移第 ${index + 1} 位评估人`} disabled={index === evaluatorIds.length - 1 || saveNode.isPending}
+                            onClick={() => moveEvaluator(index, 1)}>下移</Button>
+                        </div>
+                      </li>
+                    ))}
+                  </ol>
+                </div>
+              )}
             </>
           ) : (
             <>
@@ -726,12 +764,23 @@ const ApprovalsTab = ({ evaluationOnly = false }: {evaluationOnly?: boolean}) =>
           {flows.map(flow => {
             const policy = flow.evaluation;
             return <div key={flow.id} className="flex flex-wrap items-center justify-between gap-3 p-4">
-              <div className="space-y-2">
+              <div className="min-w-0 space-y-2">
                 <p className="font-medium">{scopeLabel(flow)} · {priorityLabel(flow.priority)}{flow.enabled ? '' : '（已停用）'}</p>
                 <div className="flex flex-wrap items-center gap-2 text-sm text-muted-foreground">
-                  {policy?.evaluatorIds.length ? <UserDisplay value={policy.evaluatorIds} size="small" /> :
+                  {policy && <span className="rounded bg-secondary px-2 py-1 text-xs text-violet" title={SIGN_MODE_RULE[policy.signMode]}>
+                    {SIGN_MODE_NAME[policy.signMode]} · {policy.signMode === 'all' ? '全员提交' : '首个有效提交生效'}
+                  </span>}
+                  {policy?.evaluatorIds.length ? (
+                    policy.signMode === 'all' && policy.evaluatorIds.length > 1
+                      ? policy.evaluatorIds.map((id, index) => (
+                        <span key={id} className="inline-flex items-center gap-1">
+                          <span className="tnum text-xs">{index + 1}.</span>
+                          <UserDisplay value={[id]} size="small" />
+                        </span>
+                      ))
+                      : <UserDisplay value={policy.evaluatorIds} size="small" />
+                  ) :
                     policy || (!flow.categoryId && !flow.priority) ? '数字化运营部负责人' : '继承匹配范围的评估设置'}
-                  {policy && <span className="rounded bg-secondary px-2 py-1 text-xs">{policy.signMode === 'all' ? '并签' : '或签'}</span>}
                 </div>
               </div>
               <Button variant="outline" onClick={() => openNodeDialog(flow, policy ?? null)}>
@@ -928,7 +977,7 @@ const ApprovalsTab = ({ evaluationOnly = false }: {evaluationOnly?: boolean}) =>
                                         : '默认数字化运营部负责人'}
                                     </span>
                                     <span>
-                                      {node.signMode === 'all' ? '并签' : '或签'}
+                                      {SIGN_MODE_NAME[node.signMode]}
                                     </span>
                                     {node.evaluatorIds.length > 0 ? (
                                       <UserDisplay

@@ -87,6 +87,12 @@ export class CcExecutionDto implements CcExecutionRequest {
 
 /** 新增执行人：独立新建一条并行执行任务 */
 export class AddExecutionAssigneeDto implements AddExecutionAssigneeRequest {
+  @IsOptional()
+  @IsInt()
+  @Min(1)
+  @Max(999)
+  estimatedHours?: number | null;
+
   @IsString()
   @IsNotEmpty()
   assigneeId!: string;

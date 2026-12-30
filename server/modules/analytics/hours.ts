@@ -1,7 +1,10 @@
 import { countWorkdaysInclusive } from '@shared/workday-calendar';
+import { allocateTaskHours } from '@shared/task-hours';
 
 /** 日期均为上海时区日历日。estimate 是整单工时，actual 是单条执行任务的实报工时。 */
 export interface HourTask {
+  id: string;
+  estimatedHours?: number | null;
   demandId: string;
   assigneeId: string;
   demandStatus: string;
@@ -72,31 +75,6 @@ function windowShare(from: string, to: string) {
   };
 }
 
-/** 整单只分配一次估时。返工前已报的工时先抵扣，余量在本轮任务及历史缺报任务间均分。 */
-function allocateEstimate(tasks: HourTask[]): number[] {
-  const total = (tasks[0].estimate ?? 0) * SCALE;
-  const latest = tasks.reduce((max, row) => Math.max(max, row.round), 1);
-  const previous = tasks.map(row =>
-    row.round < latest && row.actual !== null ? row.actual * SCALE : null,
-  );
-  const spent = previous.reduce<number>((sum, value) => sum + (value ?? 0), 0);
-  const used = Math.min(total, spent);
-  const count = previous.filter(value => value === null).length;
-  let reported = 0;
-  let index = 0;
-  return previous.map(value => {
-    if (value === null) {
-      const left = Math.round((total - used) * index / count);
-      index += 1;
-      return Math.round((total - used) * index / count) - left;
-    }
-    if (!spent) return 0;
-    const left = Math.round(used * reported / spent);
-    reported += value;
-    return Math.round(used * reported / spent) - left;
-  });
-}
-
 function bucket(map: Map<string, HourTotals>, key: string): HourTotals {
   const value = map.get(key);
   if (value) return value;
@@ -118,16 +96,15 @@ export function calculateHours(
   const result: HourResult = { ...empty(), byAssignee: new Map(), byDemand: new Map() };
   const share = windowShare(from, to);
   for (const tasks of groups.values()) {
-    // 同一任务在不同查询中拿到相同尾差，不能依赖数据库的返回顺序。
-    tasks.sort((a, b) => a.round - b.round || a.assigneeId.localeCompare(b.assigneeId)
-      || a.start.localeCompare(b.start) || (a.end ?? '').localeCompare(b.end ?? '')
-      || (a.completed ?? '').localeCompare(b.completed ?? '') || (a.actual ?? -1) - (b.actual ?? -1));
-    const portions = allocateEstimate(tasks);
-    tasks.forEach((row, index) => {
+    const { shares } = allocateTaskHours(tasks[0].estimate ?? 0, tasks.map(row => ({
+      id: row.id, status: row.status, round: row.round,
+      estimatedHours: row.estimatedHours, actualWorkdays: row.actual,
+    })));
+    tasks.forEach(row => {
       if (mineId !== undefined && mineId !== row.assigneeId) return;
       if (!matchesHourWindow(row, from, to)) return;
       const { end, actualStart, actualEnd } = ranges(row);
-      const portion = portions[index];
+      const portion = Math.round((shares.get(row.id) ?? 0) * SCALE);
       const reported = (row.actual ?? 0) * SCALE;
       const estimated = share(portion, row.start, end);
       const actual = share(reported, actualStart, actualEnd);

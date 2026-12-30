@@ -17,6 +17,7 @@ import { useExitExecutionCollaborator } from '@client/src/hooks/use-executions';
 import { extractApiErrorMessage } from '@client/src/utils/api-error';
 import type { DemandStatus, ExecutionItem, ExecutionMutationResult } from '@shared/api.interface';
 import { ARCHIVABLE_STATUSES } from '@shared/api.interface';
+import { allocateTaskHours } from '@shared/task-hours';
 import { UpdateProgressDialog } from './UpdateProgressDialog';
 import { CcExecutionDialog } from './CcExecutionDialog';
 import { TransferExecutionDialog } from './TransferExecutionDialog';
@@ -40,6 +41,7 @@ interface ExecutionPanelProps {
 }
 
 interface ExecutionTaskItemProps {
+  plannedHours?: number;
   execution: ExecutionItem;
   /** 任务执行人本人∨admin+super_admin：可转交、增加执行人 / 协助人 */
   canManageTask: boolean;
@@ -63,6 +65,7 @@ const clampProgress = (value: number): number => {
 
 const ExecutionTaskItem = ({
   execution,
+  plannedHours,
   canManageTask,
   currentUserId,
   roundLabel,
@@ -198,6 +201,14 @@ const ExecutionTaskItem = ({
             {formatDateRange(execution.planStart, execution.planEnd)}
           </span>
         </div>
+        {plannedHours !== undefined && (
+          <div className="flex items-center gap-1.5">
+            <span className="text-[12px] text-muted-foreground">
+              个人预期{execution.estimatedHours == null ? '（自动）' : ''}
+            </span>
+            <span className="tnum text-[13px]">{plannedHours} 小时</span>
+          </div>
+        )}
         {typeof execution.estimatedWorkdays === 'number' && (
           <div className="flex items-center gap-1.5">
             <span className="text-[12px] text-muted-foreground">任务预计工作日</span>
@@ -341,6 +352,7 @@ export const ExecutionSection = ({
     new Set(executions.map((execution: ExecutionItem) => execution.round)),
   ).sort((a: number, b: number) => a - b);
   const currentRound: number = rounds.length > 0 ? rounds[rounds.length - 1] : 0;
+  const shares = estimatedWorkload == null ? null : allocateTaskHours(estimatedWorkload, executions).shares;
   const currentExecutions: ExecutionItem[] = executions.filter(
     (execution: ExecutionItem) => execution.round === currentRound,
   );
@@ -375,6 +387,7 @@ export const ExecutionSection = ({
                   canManageTask={canManageBy(execution)}
                   currentUserId={currentUserId}
                   roundLabel={currentRound > 1 ? `第 ${currentRound} 轮` : undefined}
+                  plannedHours={shares?.get(execution.id)}
                   demandStatus={demandStatus}
                   demandArchived={demandArchived}
                   onUpdateProgress={setActiveExecution}
@@ -445,7 +458,7 @@ export const ExecutionSection = ({
       {activeExecution ? (
         <UpdateProgressDialog
           execution={activeExecution}
-          estimatedWorkload={estimatedWorkload}
+          estimatedWorkload={shares?.get(activeExecution.id) ?? null}
           open
           onOpenChange={(next: boolean) => {
             if (!next) setActiveExecution(null);

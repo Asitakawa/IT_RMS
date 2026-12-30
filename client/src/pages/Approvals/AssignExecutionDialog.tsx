@@ -53,9 +53,9 @@ const assignSchema = z
   .refine(
     (data) =>
       data.estimatedWorkdays.length === 0 ||
-      (/^\d+(\.\d+)?$/.test(data.estimatedWorkdays) &&
+      (/^\d+$/.test(data.estimatedWorkdays) &&
         Number(data.estimatedWorkdays) > 0),
-    { message: '预估工作日需为大于 0 的数字', path: ['estimatedWorkdays'] },
+    { message: '预估工作日需为正整数', path: ['estimatedWorkdays'] },
   )
   .refine(
     (data) =>
@@ -310,13 +310,13 @@ const AssignExecutionDialog = ({
               name="estimatedWorkdays"
               render={({ field }) => (
                 <FormItem>
-                  <FormLabel>预估工作日</FormLabel>
+                  <FormLabel>预估工作日（仅用于排期）</FormLabel>
                   <FormControl>
                     <Input
                       type="number"
-                      inputMode="decimal"
-                      min={0}
-                      step={0.5}
+                      inputMode="numeric"
+                      min={1}
+                      step={1}
                       placeholder="如：5（可不填）"
                       {...field}
                     />

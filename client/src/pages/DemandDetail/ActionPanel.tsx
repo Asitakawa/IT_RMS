@@ -12,7 +12,8 @@ import { DetailCard } from './DetailCard';
 import { AdjustPlanDialog } from './AdjustPlanDialog';
 import { ResubmitDialog } from './ResubmitDialog';
 import { CancelDemandDialog } from './CancelDemandDialog';
-import { EvaluateCard } from './EvaluateCard';
+import { EvaluateCard, EvaluationStatusRow } from './EvaluateCard';
+import { currentEvaluations } from '@client/src/utils/evaluation-policy';
 import { AcceptanceCard } from './AcceptanceCard';
 import AssignApproverDialog from './AssignApproverDialog';
 import { PriorityReleaseDialog } from './PriorityReleaseDialog';
@@ -91,25 +92,24 @@ export const ActionPanel = ({
     !isArchived && isSubmitter && CANCELLABLE_STATUSES.includes(demand.status);
   /**
    * 评估人判定（评估节点化后评估表单仅评估人可见，admin 不再直接评估）：
-   * ① 当前用户是 pending 评估任务的评估人（evaluationAssigneeIds 为当前 pending 评估人集合）；
-   * ② 暂定挂起重议：上次提交人（evaluatedById）仍可重新评估；
+   * ① 当前用户持有本轮待评估任务；
+   * ② 暂定挂起重议：最终方案的评估人（evaluatedById）仍可重新评估；
    * ③ 无 pending 评估任务（干预改状态的存量数据）时由 admin 兜底。
    */
-  const pendingEvaluationTasks: ApprovalTaskItem[] = demand.approvalTasks.filter(
-    (task: ApprovalTaskItem) =>
-      task.approverType === 'evaluation' && task.status === 'pending',
-  );
+  const evaluations = currentEvaluations(demand.approvalTasks);
+  const pendingEvaluationTasks = evaluations.filter(task => task.status === 'pending');
   const viewerId: string | null = currentUserId ?? null;
-  const isEvaluator: boolean =
-    (viewerId !== null && demand.evaluationAssigneeIds.includes(viewerId)) ||
-    (demand.status === 'on_hold' &&
-      viewerId !== null &&
-      demand.evaluatedById === viewerId) ||
-    (pendingEvaluationTasks.length === 0 && demand.viewerIsAdmin);
+  const myPendingEvaluation = pendingEvaluationTasks.find(task => task.approverId === viewerId);
+  const isEvaluator: boolean = demand.status === 'on_hold'
+    ? demand.viewerIsAdmin || (viewerId !== null && demand.evaluatedById === viewerId)
+    : Boolean(myPendingEvaluation) || (pendingEvaluationTasks.length === 0 && demand.viewerIsAdmin);
   const showEvaluate: boolean =
     !isArchived &&
     isEvaluator &&
     (demand.status === 'evaluating' || demand.status === 'on_hold');
+  const showEvaluationProgress = !isArchived && demand.status === 'evaluating' && !showEvaluate &&
+    pendingEvaluationTasks.length > 0 &&
+    (demand.viewerIsAdmin || evaluations.some(task => task.approverId === viewerId));
   const showAccept: boolean =
     !isArchived && isSubmitter && demand.status === 'pending_acceptance';
   /** 已验收完成的需求：提交人可查看并补评/修改评分 */
@@ -163,7 +163,7 @@ export const ActionPanel = ({
   };
   const hasButtons: boolean =
     showResubmit || showAssignApprover || showApproveAction || showPriorityRelease || showAdjustPlan;
-  const hasAction: boolean = hasButtons || showEvaluate || showAccept || showRating;
+  const hasAction: boolean = hasButtons || showEvaluate || showEvaluationProgress || showAccept || showRating;
 
   return (
     <>
@@ -228,9 +228,11 @@ export const ActionPanel = ({
 
           {showEvaluate ? (
             <div className={cn(hasButtons && 'border-t border-dashed border-border pt-4')}>
-              <EvaluateCard demand={demand} currentUserId={currentUserId} />
+              <EvaluateCard key={`${demand.id}-${demand.status}-${myPendingEvaluation?.id}-${demand.evaluatedAt}`}
+                demand={demand} currentUserId={currentUserId} />
             </div>
           ) : null}
+          {showEvaluationProgress && <EvaluationStatusRow demand={demand} currentUserId={currentUserId} />}
 
           {showAccept || showRating ? (
             <div className={cn(hasButtons && 'border-t border-dashed border-border pt-4')}>

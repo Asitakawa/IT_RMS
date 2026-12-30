@@ -7,6 +7,8 @@ import {
   Logger,
   NotFoundException,
 } from '@nestjs/common';
+import { lockExecutionPlan } from '@server/common/execution-plan';
+import { allocateTaskHours } from '@shared/task-hours';
 import {
   AuthNPaasService,
   DRIZZLE_DATABASE,
@@ -314,6 +316,7 @@ interface ExecutionRow {
   status: string;
   progress: number;
   estimatedWorkdays: number | null;
+  estimatedHours: number | null;
   actualWorkdays: number | null;
   collaborators: string[] | null;
   progressNote: string | null;
@@ -389,14 +392,10 @@ interface AcceptanceTodoRow {
   createdAt: Date;
 }
 
-interface EvaluationTaskRow {
-  id: string;
-  approverUser: string;
-  status: string;
-  signMode: string;
-  evaluationConclusion: string | null;
-  evaluationPayload: unknown;
-}
+type EvaluationTaskRow = Pick<TaskRow,
+  'id' | 'nodeOrder' | 'createdAt' | 'approverUser' | 'status' | 'signMode' |
+  'evaluationConclusion' | 'evaluationPayload'
+>;
 
 interface EvaluationFields {
   evaluationFeedback: string;
@@ -611,6 +610,7 @@ export class DemandsService {  private readonly logger = new Logger(DemandsServi
                 approverUser: node.approverUserId,
                 status: node.skip ? 'skipped' : 'pending', comment: node.skip, actedAt: node.skip ? new Date() : null,
                 signMode: node.signMode,
+                evaluationPayload: node.evaluationPayload,
               })),
             );
           }
@@ -852,6 +852,7 @@ export class DemandsService {  private readonly logger = new Logger(DemandsServi
         status: demandExecutions.status,
         progress: demandExecutions.progress,
         estimatedWorkdays: demandExecutions.estimatedWorkdays,
+        estimatedHours: demandExecutions.estimatedHours,
         actualWorkdays: demandExecutions.actualWorkdays,
         collaborators: demandExecutions.collaborators,
         progressNote: demandExecutions.progressNote,
@@ -933,6 +934,8 @@ export class DemandsService {  private readonly logger = new Logger(DemandsServi
       .where(eq(demandComments.demandId, id))
       .orderBy(desc(demandComments.createdAt));
 
+    // 先排序再隐藏评估明细，所有查看者看到的评估人顺序与定案时相同。
+    taskRows.sort(compareEvaluationTasks);
     const pendingTask = taskRows.find((task: TaskRow) => task.status === 'pending');
     // 除当前执行人外，仅管理员与评估人可见计划工时，包括原评估快照及调整记录。
     const canViewEstimate = isAdminRoles(viewer.roles) ||
@@ -981,6 +984,7 @@ export class DemandsService {  private readonly logger = new Logger(DemandsServi
       status: toExecutionStatus(execution.status),
       progress: execution.progress,
       estimatedWorkdays: execution.estimatedWorkdays,
+      estimatedHours: canViewEstimate ? execution.estimatedHours ?? null : null,
       actualWorkdays: execution.actualWorkdays,
       collaboratorIds: execution.collaborators ?? [],
       progressNote: execution.progressNote,
@@ -1503,6 +1507,7 @@ export class DemandsService {  private readonly logger = new Logger(DemandsServi
               approverUser: node.approverUserId,
               status: node.skip ? 'skipped' : 'pending', comment: node.skip, actedAt: node.skip ? new Date() : null,
               signMode: node.signMode,
+              evaluationPayload: node.evaluationPayload,
             })),
           );
         }
@@ -1516,6 +1521,7 @@ export class DemandsService {  private readonly logger = new Logger(DemandsServi
               approverUser: node.approverUserId,
               status: node.skip ? 'skipped' : 'pending', comment: node.skip, actedAt: node.skip ? new Date() : null,
               signMode: node.signMode,
+              evaluationPayload: node.evaluationPayload,
             })),
           );
         }
@@ -1704,311 +1710,154 @@ export class DemandsService {  private readonly logger = new Logger(DemandsServi
     origin: string,
   ): Promise<DemandSummary> {
     const userId = viewer.userId;
-    const [existing] = await this.db
-      .select({
-        id: demands.id,
-        submitter: demands.submitter,
-        status: demands.status,
-        title: demands.title,
-        categoryId: demands.categoryId,
-        evaluatedBy: demands.evaluatedBy,
-      })
-      .from(demands)
-      .where(eq(demands.id, id))
-      .limit(1);
-
-    if (!existing) throw new NotFoundException('需求不存在');
-    if (existing.status !== 'evaluating' && existing.status !== 'on_hold') {
-      throw new ConflictException('仅评估中或暂定挂起的需求可进行评估');
+    const submitted = toEvaluationFields(dto);
+    // 规则查询在事务外执行，锁定需求后再次核对分类，避免占用第二个连接等待行锁。
+    let matchedCategory: string | null | undefined;
+    if (dto.conclusion === 'execute' && !submitted.assigneeId) {
+      const [snapshot] = await this.db.select({ categoryId: demands.categoryId })
+        .from(demands).where(eq(demands.id, id)).limit(1);
+      if (!snapshot) throw new NotFoundException('需求不存在');
+      matchedCategory = snapshot.categoryId ?? null;
+      submitted.assigneeId = await this.adminConfigService.resolveDefaultAssignee(matchedCategory);
     }
 
-    let defaultAssignee: string | null = null;
-    if (dto.conclusion === 'execute' && !dto.assigneeId) {
-      defaultAssignee = await this.adminConfigService.resolveDefaultAssignee(
-        existing.categoryId ?? null,
-      );
-      if (defaultAssignee) dto.assigneeId = defaultAssignee;
-    }
+    const outcome = await this.db.transaction(async (tx) => {
+      // 所有评估提交及转交先锁同一需求，再读取最新任务，确保只有一个事务能定案。
+      const [existing] = await tx.select({
+        id: demands.id, submitter: demands.submitter, status: demands.status,
+        title: demands.title, categoryId: demands.categoryId, evaluatedBy: demands.evaluatedBy,
+        archived: demands.archived, evaluatedAt: demands.evaluatedAt,
+      }).from(demands).where(eq(demands.id, id)).for('update');
+      if (!existing) throw new NotFoundException('需求不存在');
+      if (existing.archived || (existing.status !== 'evaluating' && existing.status !== 'on_hold')) {
+        throw new ConflictException('仅评估中或暂定挂起的未归档需求可进行评估');
+      }
+      if ((dto.expectedStatus && dto.expectedStatus !== existing.status) ||
+          (dto.expectedEvaluatedAt && Date.parse(dto.expectedEvaluatedAt) !== existing.evaluatedAt?.getTime()) ||
+          (matchedCategory !== undefined && matchedCategory !== existing.categoryId)) {
+        throw new ConflictException('当前评估状态或分类已变化，请刷新后重试');
+      }
+      const rows: EvaluationTaskRow[] = await tx.select({
+        id: approvalTasks.id, nodeOrder: approvalTasks.nodeOrder, createdAt: approvalTasks.createdAt,
+        approverUser: approvalTasks.approverUser, status: approvalTasks.status, signMode: approvalTasks.signMode,
+        evaluationConclusion: approvalTasks.evaluationConclusion, evaluationPayload: approvalTasks.evaluationPayload,
+      }).from(approvalTasks).where(and(
+        eq(approvalTasks.demandId, id), eq(approvalTasks.approverType, 'evaluation'),
+      )).orderBy(asc(approvalTasks.nodeOrder), asc(approvalTasks.createdAt), asc(approvalTasks.id));
 
-    this.validateEvaluationFields(dto);
-
-    const evaluationTasks: EvaluationTaskRow[] = await this.db
-      .select({
-        id: approvalTasks.id,
-        approverUser: approvalTasks.approverUser,
-        status: approvalTasks.status,
-        signMode: approvalTasks.signMode,
-        evaluationConclusion: approvalTasks.evaluationConclusion,
-        evaluationPayload: approvalTasks.evaluationPayload,
-      })
-      .from(approvalTasks)
-      .where(
-        and(
-          eq(approvalTasks.demandId, id),
-          eq(approvalTasks.approverType, 'evaluation'),
-        ),
-      )
-      .orderBy(asc(approvalTasks.nodeOrder), asc(approvalTasks.createdAt));
-
-    const myPending = evaluationTasks.find(
-      (task: EvaluationTaskRow) =>
-        task.approverUser === userId && task.status === 'pending',
-    );
-    const othersPending = evaluationTasks.filter(
-      (task: EvaluationTaskRow) =>
-        task.approverUser !== userId && task.status === 'pending',
-    );
-    const anyPending = evaluationTasks.some(
-      (task: EvaluationTaskRow) => task.status === 'pending',
-    );
-    const isOnHoldReviser =
-      existing.status === 'on_hold' && existing.evaluatedBy === userId;
-
-    if (!myPending && !isOnHoldReviser) {
-      if (anyPending || !isAdminRoles(viewer.roles ?? [])) {
+      // 重新提交和干预重建会接续 nodeOrder，旧轮已通过的任务不参与本轮。
+      const latest = rows.reduce((maxOrder, row) => Math.max(maxOrder, row.nodeOrder), 0);
+      const tasks = rows.filter(row => row.nodeOrder === latest).sort(compareEvaluationTasks);
+      const pending = tasks.filter(task => task.status === 'pending');
+      const mine = pending.find(task => task.approverUser === userId);
+      if (dto.expectedTaskId && dto.expectedTaskId !== mine?.id) {
+        throw new ConflictException('评估任务已转交、已完成或已经换轮，请刷新后重试');
+      }
+      const revisit = existing.status === 'on_hold';
+      const admin = isAdminRoles(viewer.roles ?? []);
+      const allowed = revisit
+        ? existing.evaluatedBy === userId || admin
+        : Boolean(mine) || (pending.length === 0 && admin);
+      if (!allowed) {
         throw new ForbiddenException('仅评估人可提交评估结论');
       }
-    }
-
-    const signMode = myPending?.signMode ?? 'any';
-    const conclusions: EvaluationConclusion[] = [];
-    evaluationTasks.forEach((task: EvaluationTaskRow): void => {
-      if (task.status !== 'approved') return;
-      if (task.approverUser === userId) return;
-      if (isEvaluationConclusion(task.evaluationConclusion)) {
-        conclusions.push(task.evaluationConclusion);
-      }
-    });
-    conclusions.push(dto.conclusion);
-
-    let aggregated: EvaluationConclusion | null;
-    if (signMode === 'any') {
-      aggregated = dto.conclusion;
-    } else if (conclusions.includes('declined')) {
-      aggregated = 'declined';
-    } else if (othersPending.length > 0) {
-      aggregated = null;
-    } else if (conclusions.includes('on_hold')) {
-      aggregated = 'on_hold';
-    } else {
-      aggregated = 'execute';
-    }
-
-    const fields: EvaluationFields = toEvaluationFields(dto);
-    if (aggregated !== null && aggregated !== dto.conclusion) {
-      const sourceTask = evaluationTasks.find(
-        (task: EvaluationTaskRow) =>
-          task.status === 'approved' &&
-          task.approverUser !== userId &&
-          task.evaluationConclusion === aggregated,
-      );
-      const sourcePayload = toPayloadRecord(sourceTask?.evaluationPayload);
-      if (sourcePayload) {
-        const readString = (key: string): string | null => {
-          const value = sourcePayload[key];
-          return typeof value === 'string' ? value : null;
+      // 每一份提交必须独立有效。重评直接记录新的需求结论，留存上轮各人的原始意见。
+      if (!submitted.evaluationFeedback) throw new BadRequestException('请填写评估反馈');
+      this.buildEvaluationPatch(dto.conclusion, submitted, userId);
+      // 连续挂起时仍需产生新版本，防止两个窗口在同一毫秒重复定案。
+      const now = new Date(Math.max(Date.now(), (existing.evaluatedAt?.getTime() ?? 0) + 1));
+      let aggregated = dto.conclusion;
+      let fields = submitted;
+      let evaluatorId = userId;
+      if (mine && !revisit) {
+        const { evaluationFeedback, ...scheme } = submitted;
+        const evaluationPayload = {
+          evaluatorOrder: evaluatorOrder(mine),
+          conclusionNote: evaluationFeedback,
+          ...scheme,
         };
-        const readNumber = (key: string): number | null => {
-          const value = sourcePayload[key];
-          if (typeof value === 'number') return value;
-          if (typeof value === 'string' && value.trim() !== '') {
-            const parsed = Number(value);
-            return Number.isFinite(parsed) ? parsed : null;
+        const updatedTask = await tx.update(approvalTasks).set({
+          status: 'approved', actedAt: now, evaluationConclusion: dto.conclusion,
+          evaluationPayload, comment: evaluationFeedback, updatedAt: now, updatedBy: userId,
+        }).where(and(
+          eq(approvalTasks.id, mine.id), eq(approvalTasks.status, 'pending'),
+          eq(approvalTasks.approverUser, userId),
+        )).returning({ id: approvalTasks.id });
+        if (!updatedTask.length) throw new ConflictException('评估任务已被处理，请刷新后重试');
+
+        if (mine.signMode === 'all') {
+          if (pending.length > 1) {
+            await tx.update(demands).set({ updatedAt: now, updatedBy: userId })
+              .where(eq(demands.id, id)).returning({ id: demands.id });
+            return null;
           }
-          return null;
-        };
-        fields.evaluationFeedback =
-          readString('conclusionNote') ?? fields.evaluationFeedback;
-        fields.estimatedWorkload = readNumber('estimatedWorkload');
-        fields.assigneeId = readString('assigneeId') ?? defaultAssignee;
-        fields.executionMode = readString('executionMode');
-        fields.plannedLaunchDate = readString('plannedLaunchDate');
-        fields.onHoldReason = readString('onHoldReason');
-        fields.onHoldContactId = readString('onHoldContactId');
-        fields.declinedReason = readString('declinedReason');
-        if (Array.isArray(sourcePayload['collaboratorIds'])) {
-          fields.collaboratorIds = sourcePayload['collaboratorIds'] as string[];
-        }
-      }
-    }
-
-    const evaluationPayload: Record<string, unknown> = {
-      conclusionNote: dto.evaluationFeedback,
-      estimatedWorkload: dto.estimatedWorkload ?? null,
-      assigneeId: dto.assigneeId ?? null,
-      executionMode: dto.executionMode ?? null,
-      plannedLaunchDate: dto.plannedLaunchDate ?? null,
-      onHoldReason: dto.onHoldReason ?? null,
-      onHoldContactId: dto.onHoldContactId ?? null,
-      declinedReason: dto.declinedReason ?? null,
-    };
-
-    const aggregatedConclusion = aggregated;
-    await this.db.transaction(async (tx): Promise<void> => {
-      const now = new Date();
-
-      if (myPending) {
-        const updatedTask = await tx
-          .update(approvalTasks)
-          .set({
-            status: 'approved',
-            actedAt: now,
-            evaluationConclusion: dto.conclusion,
-            evaluationPayload,
-            comment: dto.evaluationFeedback,
-            updatedAt: now,
-            updatedBy: userId,
-          })
-          .where(
-            and(
-              eq(approvalTasks.id, myPending.id),
-              eq(approvalTasks.status, 'pending'),
-            ),
-          )
-          .returning({ id: approvalTasks.id });
-        if (updatedTask.length === 0) {
-          throw new ConflictException('评估任务已被处理，请刷新后重试');
-        }
-      } else {
-        const myApproved = evaluationTasks.find(
-          (task: EvaluationTaskRow) =>
-            task.approverUser === userId && task.status === 'approved',
-        );
-        if (myApproved) {
-          const revised = await tx
-            .update(approvalTasks)
-            .set({
-              evaluationConclusion: dto.conclusion,
-              evaluationPayload,
-              comment: dto.evaluationFeedback,
-              actedAt: now,
-              updatedAt: now,
-              updatedBy: userId,
-            })
-            .where(eq(approvalTasks.id, myApproved.id))
-            .returning({ id: approvalTasks.id });
-          if (revised.length === 0) {
-            throw new ConflictException('评估任务已被处理，请刷新后重试');
+          // 已按配置位次排列。同一结论只取第一人的完整方案，与实际提交先后无关。
+          const votes = tasks.map(task => task.id === mine.id ? {
+            ...task, status: 'approved', evaluationConclusion: dto.conclusion, evaluationPayload,
+          } : task).filter(task => task.status === 'approved');
+          if (votes.some(task => !isEvaluationConclusion(task.evaluationConclusion))) {
+            throw new ConflictException('本轮存在缺少结论的评估记录，请联系管理员核对');
           }
+          const winner = votes.find(task => task.evaluationConclusion === 'declined')
+            ?? votes.find(task => task.evaluationConclusion === 'on_hold') ?? votes[0];
+          if (!winner || !isEvaluationConclusion(winner.evaluationConclusion)) {
+            throw new ConflictException('本轮没有有效评估结论');
+          }
+          aggregated = winner.evaluationConclusion;
+          evaluatorId = winner.approverUser;
+          if (winner.id !== mine.id) fields = readEvaluationFields(winner.evaluationPayload);
+        } else if (pending.length > 1) {
+          await tx.update(approvalTasks)
+            .set({ status: 'skipped', actedAt: now, updatedAt: now, updatedBy: userId })
+            .where(and(
+              eq(approvalTasks.demandId, id), eq(approvalTasks.nodeOrder, mine.nodeOrder),
+              eq(approvalTasks.approverType, 'evaluation'), eq(approvalTasks.status, 'pending'),
+            ));
         }
       }
 
-      if (
-        othersPending.length > 0 &&
-        (signMode === 'any' || aggregatedConclusion === 'declined')
-      ) {
-        await tx
-          .update(approvalTasks)
-          .set({ status: 'skipped', actedAt: now, updatedAt: now, updatedBy: userId })
-          .where(
-            and(
-              eq(approvalTasks.demandId, id),
-              eq(approvalTasks.approverType, 'evaluation'),
-              eq(approvalTasks.status, 'pending'),
-            ),
-          );
-      }
-
-      if (aggregatedConclusion === null) {
-        const updatedHold = await tx
-          .update(demands)
-          .set({
-            evaluatedBy: userId,
-            evaluatedAt: now,
-            updatedAt: now,
-            updatedBy: userId,
-          })
-          .where(and(eq(demands.id, id), eq(demands.status, existing.status)))
-          .returning({ id: demands.id });
-        if (updatedHold.length === 0) {
-          throw new ConflictException('仅评估中或暂定挂起的需求可进行评估');
-        }
-        return;
-      }
-
-      const { patch, nextStatus } = this.buildEvaluationPatch(
-        aggregatedConclusion,
-        fields,
-        userId,
-      );
-      const updated = await tx
-        .update(demands)
-        .set(patch)
+      const { patch, nextStatus } = this.buildEvaluationPatch(aggregated, fields, evaluatorId);
+      const updated = await tx.update(demands)
+        .set({ ...patch, updatedBy: userId, updatedAt: now, evaluatedAt: now })
         .where(and(eq(demands.id, id), eq(demands.status, existing.status)))
         .returning({ id: demands.id });
-
-      if (updated.length === 0) {
-        throw new ConflictException('仅评估中或暂定挂起的需求可进行评估');
-      }
-
+      if (!updated.length) throw new ConflictException('需求状态已变化，请刷新后重试');
       await writeDemandStatusLog(tx, {
-        demandId: id,
-        action: 'evaluate',
-        fromStatus: existing.status,
-        toStatus: nextStatus,
-        operator: userId,
-        note: fields.evaluationFeedback,
+        demandId: id, action: 'evaluate', fromStatus: existing.status, toStatus: nextStatus,
+        operator: evaluatorId, note: fields.evaluationFeedback,
       });
 
-      if (aggregatedConclusion === 'execute' && fields.assigneeId) {
-        const openExecutions: { id: string }[] = await tx
-          .select({ id: demandExecutions.id })
+      let assigned = false;
+      if (aggregated === 'execute' && fields.assigneeId) {
+        const openExecutions = await tx.select({ id: demandExecutions.id })
           .from(demandExecutions)
-          .where(
-            and(eq(demandExecutions.demandId, id), ne(demandExecutions.status, 'done')),
-          );
-        if (openExecutions.length === 0) {
-          const inserted: { id: string }[] = await tx
-            .insert(demandExecutions)
-            .values({
-              demandId: id,
-              taskTitle: existing.title,
-              assignee: fields.assigneeId,
-              planStart: todayIsoDate(),
-              planEnd: fields.plannedLaunchDate,
-              status: 'pending',
-              collaborators: fields.collaboratorIds,
-            })
-            .returning({ id: demandExecutions.id });
-          if (inserted.length === 0) throw new ConflictException('执行任务创建失败');
+          .where(and(eq(demandExecutions.demandId, id), ne(demandExecutions.status, 'done')));
+        if (!openExecutions.length) {
+          const inserted = await tx.insert(demandExecutions).values({
+            demandId: id, taskTitle: existing.title, assignee: fields.assigneeId,
+            planStart: todayIsoDate(), planEnd: fields.plannedLaunchDate,
+            status: 'pending', collaborators: fields.collaboratorIds,
+          }).returning({ id: demandExecutions.id });
+          if (!inserted.length) throw new ConflictException('执行任务创建失败');
+          assigned = true;
         }
       }
+      return { aggregated, fields, assigned, submitter: existing.submitter, revisit };
     });
 
     const summary = await this.loadSummaryById(id, viewer);
     if (!summary) throw new NotFoundException('需求不存在');
-
-    if (aggregated === null) return summary;
-
-    // 不予执行/暂定离开占位集合，释放名额给排队需求
-    if (aggregated === 'declined' || aggregated === 'on_hold') {
-      await this.tryReleaseQueue(origin);
-    }
-
-    await this.notifyEvaluationDone(
-      summary,
-      existing.submitter,
-      aggregated,
-      fields,
-      origin,
-      existing.status === 'on_hold',
-    );
-    if (aggregated === 'execute' && fields.assigneeId) {
-      await this.notifyExecutionAssigned(
-        summary,
-        fields.assigneeId,
-        fields.plannedLaunchDate,
-        origin,
-      );
+    if (!outcome) return summary;
+    const { aggregated, fields, assigned, submitter, revisit } = outcome;
+    if (aggregated === 'declined' || aggregated === 'on_hold') await this.tryReleaseQueue(origin);
+    await this.notifyEvaluationDone(summary, submitter, aggregated, fields, origin, revisit);
+    if (assigned && fields.assigneeId) {
+      await this.notifyExecutionAssigned(summary, fields.assigneeId, fields.plannedLaunchDate, origin);
     }
     if (aggregated === 'execute' && !fields.assigneeId) {
       await this.notifyScheduledAdmins(summary, origin);
     }
     return summary;
-  }
-
-  private validateEvaluationFields(dto: EvaluateDto): void {
-    this.buildEvaluationPatch(dto.conclusion, toEvaluationFields(dto), '');
   }
 
   private buildEvaluationPatch(
@@ -2026,6 +1875,7 @@ export class DemandsService {  private readonly logger = new Logger(DemandsServi
           : 'declined';
 
     const patch: Partial<typeof demands.$inferInsert> = {
+      evaluationConclusion: conclusion,
       evaluationFeedback: fields.evaluationFeedback,
       evaluatedBy: userId,
       evaluatedAt: new Date(),
@@ -2257,7 +2107,7 @@ export class DemandsService {  private readonly logger = new Logger(DemandsServi
     }
     try {
       return await this.db.transaction(async (tx) => {
-        // 进度提交先写执行任务再改需求，这里用 NOWAIT 避免相反加锁顺序导致死锁。
+        // 与增派及完工保持相同的加锁顺序。争用时提示用户刷新。
         const [current] = await tx.select({
           status: demands.status,
           archived: demands.archived,
@@ -2270,12 +2120,8 @@ export class DemandsService {  private readonly logger = new Logger(DemandsServi
           eq(demandExecutions.demandId, id),
           inArray(demandExecutions.status, ['pending', 'in_progress']),
         );
-        const tasks = await tx.select({
-          id: demandExecutions.id,
-          assignee: demandExecutions.assignee,
-          planStart: demandExecutions.planStart,
-          planEnd: demandExecutions.planEnd,
-        }).from(demandExecutions).where(pending).for('update', { noWait: true });
+        const allTasks = await lockExecutionPlan(tx, id);
+        const tasks = allTasks.filter(task => task.status === 'pending' || task.status === 'in_progress');
         if (!isAdminRoles(viewer.roles) && !tasks.some(task => task.assignee === viewer.userId)) {
           throw new ForbiddenException('仅管理员和当前未完成任务的执行人可调整计划');
         }
@@ -2287,7 +2133,33 @@ export class DemandsService {  private readonly logger = new Logger(DemandsServi
         }
         const dateChanged = plannedLaunchDate !== current.plannedLaunchDate;
         const hoursChanged = estimatedWorkload !== current.estimatedWorkload;
-        if (!dateChanged && !hoursChanged) throw new BadRequestException('执行计划没有变化');
+        const allocations = dto.allocations;
+        const changedTasks: typeof tasks = [];
+        if (allocations !== undefined) {
+          if (!Array.isArray(allocations) || allocations.length !== tasks.length ||
+              new Set(allocations.map(item => item?.executionId)).size !== tasks.length) {
+            throw new ConflictException('执行任务列表已变化，请刷新后重新分配');
+          }
+          for (const item of allocations) {
+            const task = tasks.find(row => row.id === item?.executionId);
+            if (!task || task.assignee !== item.assigneeId) {
+              throw new ConflictException('执行人或任务已变化，请刷新后重新分配');
+            }
+            const hours = item.estimatedHours;
+            if (hours !== null && (!Number.isInteger(hours) || hours < 1 || hours > 999)) {
+              throw new BadRequestException('个人预期须为 1 至 999 的整数或留空');
+            }
+            if ((task.estimatedHours ?? null) !== hours) {
+              task.estimatedHours = hours;
+              changedTasks.push(task);
+            }
+          }
+        }
+        if (!dateChanged && !hoursChanged && !changedTasks.length) {
+          throw new BadRequestException('执行计划没有变化');
+        }
+        const allocation = allocateTaskHours(estimatedWorkload, allTasks);
+        if (allocation.error) throw new BadRequestException(allocation.error);
         if (dateChanged && plannedLaunchDate < todayIsoDate()) {
           throw new BadRequestException('新上线日期不能早于今天');
         }
@@ -2303,6 +2175,15 @@ export class DemandsService {  private readonly logger = new Logger(DemandsServi
         if (!updated.length) throw new ConflictException('需求状态已变更，请刷新后重试');
 
         const changes: string[] = [];
+        for (const task of changedTasks) {
+          const saved = await tx.update(demandExecutions)
+            .set({ estimatedHours: task.estimatedHours, ...audit })
+            .where(and(pending, eq(demandExecutions.id, task.id)))
+            .returning({ id: demandExecutions.id });
+          if (!saved.length) throw new ConflictException('执行任务已变化，请刷新后重试');
+          const method = task.estimatedHours === null ? '自动分配' : '指定';
+          changes.push(`「${task.taskTitle}」${method} ${allocation.shares.get(task.id)} 小时`);
+        }
         if (hoursChanged) {
           changes.push(`预期工时：${current.estimatedWorkload ?? '未填写'} → ${estimatedWorkload} 小时`);
         }
@@ -2444,6 +2325,7 @@ export class DemandsService {  private readonly logger = new Logger(DemandsServi
           approverUser: node.approverUserId,
           status: node.skip ? 'skipped' : 'pending', comment: node.skip, actedAt: node.skip ? new Date() : null,
           signMode: node.signMode,
+          evaluationPayload: node.evaluationPayload,
         })),
       );
 
@@ -3449,6 +3331,7 @@ export class DemandsService {  private readonly logger = new Logger(DemandsServi
             approverUser: node.approverUserId,
             status: node.skip ? 'skipped' : 'pending', comment: node.skip, actedAt: node.skip ? new Date() : null,
             signMode: node.signMode,
+            evaluationPayload: node.evaluationPayload,
           })),
         );
       }
@@ -3827,18 +3710,53 @@ function toPayloadRecord(value: unknown): Record<string, unknown> | null {
   return value as Record<string, unknown>;
 }
 
+function evaluatorOrder(task: EvaluationTaskRow): number | undefined {
+  const order = toPayloadRecord(task.evaluationPayload)?.evaluatorOrder;
+  return typeof order === 'number' && Number.isSafeInteger(order) && order > 0 ? order : undefined;
+}
+
+/** 旧任务没有配置顺序。按创建时间与任务 ID 固定次序，避免依赖数据库返回顺序。 */
+function compareEvaluationTasks(a: EvaluationTaskRow, b: EvaluationTaskRow): number {
+  return a.nodeOrder - b.nodeOrder ||
+    (evaluatorOrder(a) ?? Number.MAX_SAFE_INTEGER) - (evaluatorOrder(b) ?? Number.MAX_SAFE_INTEGER) ||
+    a.createdAt.getTime() - b.createdAt.getTime() || a.id.localeCompare(b.id);
+}
+
+function readEvaluationFields(value: unknown): EvaluationFields {
+  const payload = toPayloadRecord(value);
+  if (!payload || typeof payload.conclusionNote !== 'string') {
+    throw new ConflictException('选定的评估方案缺少评估反馈，请联系管理员核对');
+  }
+  const readText = (key: string) => typeof payload[key] === 'string' ? payload[key] : null;
+  const hours = Number(payload.estimatedWorkload);
+  const priority = readText('priority');
+  return {
+    evaluationFeedback: payload.conclusionNote,
+    plannedLaunchDate: readText('plannedLaunchDate'),
+    executionMode: readText('executionMode'),
+    estimatedWorkload: Number.isInteger(hours) && hours > 0 && hours <= 999 ? hours : null,
+    assigneeId: readText('assigneeId'),
+    collaboratorIds: Array.isArray(payload.collaboratorIds)
+      ? payload.collaboratorIds.filter((id): id is string => typeof id === 'string') : [],
+    onHoldReason: readText('onHoldReason'),
+    onHoldContactId: readText('onHoldContactId'),
+    declinedReason: readText('declinedReason'),
+    priority: priority && isDemandPriority(priority) ? priority : undefined,
+  };
+}
+
 function toEvaluationFields(dto: EvaluateDto): EvaluationFields {
   return {
-    evaluationFeedback: dto.evaluationFeedback,
+    evaluationFeedback: dto.evaluationFeedback.trim(),
     plannedLaunchDate: dto.plannedLaunchDate ?? null,
     executionMode: dto.executionMode ?? null,
     estimatedWorkload: dto.estimatedWorkload ?? null,
-    assigneeId: dto.assigneeId ?? null,
+    assigneeId: dto.assigneeId?.trim() || null,
     collaboratorIds: dto.collaboratorIds ?? [],
-    onHoldReason: dto.onHoldReason ?? null,
-    onHoldContactId: dto.onHoldContactId ?? null,
-    declinedReason: dto.declinedReason ?? null,
-    priority: dto.priority,
+    onHoldReason: dto.onHoldReason?.trim() || null,
+    onHoldContactId: dto.onHoldContactId?.trim() || null,
+    declinedReason: dto.declinedReason?.trim() || null,
+    priority: dto.priority ?? undefined,
   };
 }
 

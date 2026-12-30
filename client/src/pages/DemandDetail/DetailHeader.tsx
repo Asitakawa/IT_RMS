@@ -21,7 +21,7 @@ const STATUS_HINTS: Record<DemandStatus, string> = {
   pending_assignment: '所属部门暂未配置负责人，等待管理员指派审批人。',
   rejected: '审批被驳回，需求提交人可修改后重新提交。',
   queued: '需求在排队中，IT 评估通道名额空出后自动进入评估。',
-  evaluating: '部门审批已通过，等待 IT 负责人完成评估。',
+  evaluating: '业务审批已通过，等待 IT 评估人提交结论。',
   on_hold: '需求暂定挂起，IT 会与对接人同步进展，可重新评估继续推进。',
   scheduled: '评估已完成，等待 IT 分派执行任务。',
   in_progress: '执行任务进行中，执行人可更新进度，全部完成后进入验收。',

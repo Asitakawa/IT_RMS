@@ -492,6 +492,7 @@ export const demandExecutions = pgTable("demand_executions", {
   estimatedWorkdays: integer("estimated_workdays"),
   collaborators: userProfileArray("collaborators"),
   actualWorkdays: integer("actual_workdays"),
+  estimatedHours: integer("estimated_hours"),
   // System field: Creation time (auto-filled, do not modify)
   createdAt: customTimestamptz("_created_at", { precision: 3 }).notNull().default(sql`CURRENT_TIMESTAMP`),
   // System field: Creator (auto-filled, do not modify)

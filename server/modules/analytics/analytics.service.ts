@@ -274,6 +274,8 @@ export class AnalyticsService {
         demandStatus: demands.status,
         plannedLaunchDate: demands.plannedLaunchDate,
         estimate: demands.estimatedWorkload,
+        id: e.id,
+        estimatedHours: e.estimatedHours,
         assigneeId: assignee,
         status: e.status,
         actual: e.actualWorkdays,

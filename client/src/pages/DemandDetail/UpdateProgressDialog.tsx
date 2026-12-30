@@ -46,7 +46,7 @@ import { formatDate } from './utils';
 
 interface UpdateProgressDialogProps {
   execution: ExecutionItem;
-  /** 需求级预期工时（小时，评估阶段填写），参照行展示 */
+  /** 仅展示本任务分配的预期小时。 */
   estimatedWorkload?: number | null;
   open: boolean;
   onOpenChange: (open: boolean) => void;
@@ -287,7 +287,7 @@ export const UpdateProgressDialog = ({
                       <span className="text-[13px] text-muted-foreground">小时</span>
                       {typeof estimatedWorkload === 'number' ? (
                         <span className="tnum rounded-sm bg-primary/10 px-2 py-1 text-[12px] font-medium text-violet">
-                          预期工时 {estimatedWorkload} 小时
+                          个人预期 {estimatedWorkload} 小时
                         </span>
                       ) : null}
                       {execution.planEnd ? (

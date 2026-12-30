@@ -1,4 +1,5 @@
 import { UserDisplay } from '@client/src/components/business-ui/user-display';
+import { SIGN_MODE_NAME } from '@client/src/utils/evaluation-policy';
 import type { ResolveFirstNodePreviewNode } from '@shared/api.interface';
 
 export default function ApproverField({flowName, nodes, resolving, warning}: {
@@ -10,12 +11,12 @@ export default function ApproverField({flowName, nodes, resolving, warning}: {
     <strong>{flowName}</strong>
     {nodes.filter(n => n.nodeKind !== 'evaluation').map((node, i) => <div key={i} className="flex flex-wrap items-center gap-2">
       <span className="rounded bg-secondary px-2">{i + 1}</span>
-      <span>{node.nodeName}{node.nodeKind === 'evaluation' ? (node.signMode === 'all' ? ' · 并签' : ' · 或签') : ''}</span>
+      <span>{node.nodeName}</span>
       {node.approverUserId ? <UserDisplay value={[node.approverUserId]} size="small" /> : <span className="text-destructive">待管理员指派</span>}
       {node.skip && <span className="text-muted-foreground">跳过 · {node.skip}</span>}
     </div>)}
     {nodes.some(n => n.nodeKind === 'evaluation') && <div className="space-y-2 border-t pt-3">
-      <p className="text-xs text-muted-foreground">审批通过后 · IT 评估（{nodes.find(n => n.nodeKind === 'evaluation')?.signMode === 'all' ? '并签' : '或签'}）</p>
+      <p className="text-xs text-muted-foreground">审批通过后 · IT 评估（{SIGN_MODE_NAME[nodes.find(n => n.nodeKind === 'evaluation')?.signMode ?? 'any']}）</p>
       <UserDisplay value={nodes.filter(n => n.nodeKind === 'evaluation').flatMap(n => n.evaluatorIds ?? [])} size="small" />
     </div>}
     {warning && <p className="text-destructive">{warning}</p>}

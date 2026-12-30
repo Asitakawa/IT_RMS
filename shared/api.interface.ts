@@ -152,7 +152,7 @@ export const APPROVAL_TASK_TYPE_LABELS: Record<ApproverType | 'evaluation', stri
   evaluation: '评估人',
 };
 
-/** 审批流节点类型：approval=审批节点，evaluation=评估节点（固定末端，多评估人或签/并签） */
+/** 审批流节点类型：approval=审批节点，evaluation=评估节点（多评估人或签/会签） */
 export const APPROVAL_NODE_KINDS = ['approval', 'evaluation'] as const;
 export type ApprovalNodeKind = (typeof APPROVAL_NODE_KINDS)[number];
 export const isApprovalNodeKind = (v: string): v is ApprovalNodeKind =>
@@ -162,14 +162,14 @@ export const APPROVAL_NODE_KIND_LABELS: Record<ApprovalNodeKind, string> = {
   evaluation: '评估节点',
 };
 
-/** 评估节点签批模式：any=或签（任一人提交即完成），all=并签（全员提交，保守优先聚合） */
+/** 评估节点签批模式：any=或签，all=会签（全员提交，相同结论按配置顺序） */
 export const EVALUATION_SIGN_MODES = ['any', 'all'] as const;
 export type EvaluationSignMode = (typeof EVALUATION_SIGN_MODES)[number];
 export const isEvaluationSignMode = (v: string): v is EvaluationSignMode =>
   (EVALUATION_SIGN_MODES as readonly string[]).includes(v);
 export const EVALUATION_SIGN_MODE_LABELS: Record<EvaluationSignMode, string> = {
-  any: '或签（任一评估人提交即可）',
-  all: '并签（全员评估，保守优先）',
+  any: '或签（首个有效提交生效）',
+  all: '会签（全员提交后定案）',
 };
 
 export const EXECUTION_STATUSES = ['pending', 'in_progress', 'done'] as const;
@@ -326,6 +326,8 @@ export interface DemandSummary {
 
 /** 修正执行计划时携带打开详情时的版本，防止覆盖其他人的变更。 */
 export interface UpdateDemandPlanRequest {
+  /** 打开弹窗时的全部未完成任务。null 恢复自动分配，省略整个数组则保持原分配。 */
+  allocations?: { executionId: string; assigneeId: string; estimatedHours: number | null }[];
   estimatedWorkload: number;
   plannedLaunchDate: string;
   expectedUpdatedAt: string;
@@ -758,7 +760,7 @@ export interface ApprovalNodeDetail {
   enabled: boolean;
   /** 节点类型：approval=审批节点，evaluation=评估节点（固定流程末端） */
   nodeKind: ApprovalNodeKind;
-  /** 签批模式（仅评估节点有意义）：any=或签，all=并签 */
+  /** 签批模式（仅评估节点有意义）：any=或签，all=会签 */
   signMode: EvaluationSignMode;
   /** 评估人集合（仅评估节点有值），空数组表示默认数字化运营部负责人 */
   evaluatorIds: string[];
@@ -805,6 +807,7 @@ export interface ReorderFlowNodesRequest {
 
 /** 新增执行人：与原执行人并行、互不干涉（独立任务记录） */
 export interface AddExecutionAssigneeRequest {
+  estimatedHours?: number | null;
   assigneeId: string;
   taskTitle: string;
   planStart: string | null;
@@ -827,6 +830,9 @@ export interface ExecutionMutationResult extends ExecutionItem {
 /* ===== 评估 / 验收 ===== */
 
 export interface EvaluateRequest {
+  expectedEvaluatedAt?: string;
+  expectedStatus?: 'evaluating' | 'on_hold';
+  expectedTaskId?: string;
   conclusion: 'execute' | 'on_hold' | 'declined';
   /** 需求反馈（给提需人的说明） */
   evaluationFeedback: string;
@@ -908,6 +914,8 @@ export interface ExecutionItem {
   progress: number;
   /** 预计工作日数 */
   estimatedWorkdays: number | null;
+  /** 独立任务的指定工时。未指定则按整单剩余额度自动分配，仅在有权限的详情返回。 */
+  estimatedHours?: number | null;
   /** 实际工时（小时，执行人完成任务时填写） */
   actualWorkdays: number | null;
   /** 协同人 userId 列表 */

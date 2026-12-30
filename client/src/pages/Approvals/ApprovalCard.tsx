@@ -5,6 +5,7 @@ import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
 import { UserDisplay } from '@client/src/components/business-ui/user-display';
+import { SIGN_MODE_NAME } from '@client/src/utils/evaluation-policy';
 import {
   ApprovalTaskStatusTag,
   PriorityTag,
@@ -43,9 +44,9 @@ const ApprovalCard = ({
               {task.demandNo}
             </span>
             <PriorityTag priority={task.demandPriority} />
-            {mode === 'done' ? (
-              <ApprovalTaskStatusTag status={task.status} />
-            ) : null}
+            {mode === 'done' && (isEvaluation && task.status === 'approved'
+              ? <Badge variant="outline">已提交</Badge>
+              : <ApprovalTaskStatusTag status={task.status} />)}
           </div>
 
           <Link
@@ -96,7 +97,7 @@ const ApprovalCard = ({
               <span className="text-foreground">{task.nodeName}</span>
               {isEvaluation ? (
                 <Badge className="bg-primary/10 text-[11px] font-normal text-violet">
-                  评估
+                  {SIGN_MODE_NAME[task.signMode]}
                 </Badge>
               ) : null}
             </span>
@@ -107,12 +108,17 @@ const ApprovalCard = ({
           <div className="space-y-1.5">
             {isEvaluation && evaluationConclusion ? (
               <div className="inline-flex items-center gap-1.5 rounded-sm bg-primary/10 px-2 py-1 text-[12px] text-violet">
-                <span>评估结论</span>
+                <span>我的意见</span>
                 <span className="font-medium">
                   {EVALUATION_CONCLUSION_LABELS[evaluationConclusion]}
                 </span>
               </div>
             ) : null}
+            {isEvaluation && evaluationConclusion && (
+              <Link to={`/demands/${task.demandId}`} className="block text-xs text-violet hover:underline">
+                {task.demandStatus === 'evaluating' ? '查看当前评估进度' : '查看最终评估结果'}
+              </Link>
+            )}
             <div className="rounded-sm border border-border bg-secondary/60 px-3 py-2 text-[13px] leading-5">
               <span className="text-muted-foreground">
                 {isEvaluation ? '评估意见：' : '审批意见：'}

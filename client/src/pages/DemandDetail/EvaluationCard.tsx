@@ -1,5 +1,6 @@
 import type { CSSProperties, ReactNode } from 'react';
 import { UserDisplay } from '@/components/business-ui/user-display';
+import { currentEvaluations, SIGN_MODE_NAME } from '@client/src/utils/evaluation-policy';
 import type { DemandDetail, EvaluationConclusion } from '@shared/api.interface';
 import {
   EVALUATION_CONCLUSION_LABELS,
@@ -45,9 +46,20 @@ const MetaCell = ({
 
 export const EvaluationCard = ({ demand, showInternals = false }: EvaluationCardProps) => {
   const hasEvaluation: boolean = Boolean(demand.evaluatedAt || demand.evaluationFeedback);
-  if (!hasEvaluation) return null;
+  if (!hasEvaluation || demand.status === 'evaluating') return null;
 
   const conclusion: EvaluationConclusion | null = resolveConclusion(demand);
+  const tasks = currentEvaluations(demand.approvalTasks);
+  // 重评保留原始任务意见，最终结论和来源以需求记录为准。
+  const revisited = demand.statusLogs.some(log =>
+    log.action === 'evaluate' && log.fromStatus === 'on_hold' &&
+    (!tasks.length || log.createdAt >= tasks[0].createdAt),
+  );
+  const source = tasks.find(task =>
+    task.status === 'approved' && task.approverId === demand.evaluatedById &&
+    task.evaluationConclusion === conclusion,
+  );
+  const rank = source?.evaluationPayload?.evaluatorOrder;
 
   return (
     <DetailCard title="评估结论">
@@ -61,8 +73,13 @@ export const EvaluationCard = ({ demand, showInternals = false }: EvaluationCard
               {EVALUATION_CONCLUSION_LABELS[conclusion]}
             </span>
           ) : null}
-          <div className="flex items-center gap-1.5">
-            <span className="text-[12px] text-muted-foreground">评估人</span>
+          {(revisited || source) && (
+            <span className="rounded bg-secondary px-2 py-1 text-xs text-violet">
+              {revisited ? '挂起后重评' : source && SIGN_MODE_NAME[source.signMode]}
+            </span>
+          )}
+          <div className="flex flex-wrap items-center gap-1.5">
+            <span className="text-[12px] text-muted-foreground">{revisited || source ? '采用方案来自' : '评估人'}</span>
             {demand.evaluatedById ? (
               <UserDisplay value={[demand.evaluatedById]} size="small" />
             ) : (
@@ -70,10 +87,18 @@ export const EvaluationCard = ({ demand, showInternals = false }: EvaluationCard
             )}
           </div>
           <div className="flex items-center gap-1.5">
-            <span className="text-[12px] text-muted-foreground">评估时间</span>
+            <span className="text-[12px] text-muted-foreground">定案时间</span>
             <span className="tnum text-[13px]">{formatDateTime(demand.evaluatedAt)}</span>
           </div>
         </div>
+
+        {!revisited && source && showInternals && tasks.length > 1 && typeof rank === 'number' && (
+          <p className="text-xs leading-relaxed text-muted-foreground">
+            {source.signMode === 'all'
+              ? `全员提交后，采用给出最终结论的评估人中排名最前者的方案（第 ${rank} 位）。`
+              : '采用首个有效提交的方案，其余评估任务已跳过。'}
+          </p>
+        )}
 
         <div className="rounded-sm border border-border bg-muted/50 p-3">
           <p className="text-[12px] text-muted-foreground">需求反馈</p>
