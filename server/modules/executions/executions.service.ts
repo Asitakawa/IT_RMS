@@ -625,10 +625,11 @@ export class ExecutionsService {
         progress: 0,
       }).returning({ id: demandExecutions.id });
       if (!created) throw new ConflictException('执行任务创建失败');
-      await tx.update(demands).set({
+      const [saved] = await tx.update(demands).set({
         updatedAt: new Date(Math.max(Date.now(), demand.updatedAt.getTime() + 1)), updatedBy: userId,
-      }).where(eq(demands.id, current.demandId));
-      await tx.insert(demandExecutionLogs).values({
+      }).where(eq(demands.id, current.demandId)).returning({ id: demands.id });
+      if (!saved) throw new ConflictException('需求已变化，请刷新后重试');
+      const [logged] = await tx.insert(demandExecutionLogs).values({
         executionId: created.id,
         demandId: current.demandId,
         action: 'assignee_add',
@@ -640,7 +641,8 @@ export class ExecutionsService {
         note: `新增执行人，独立安排任务「${dto.taskTitle}」（并行于「${current.taskTitle}」）`,
         mentionedUsers: [],
         ccUsers: [],
-      });
+      }).returning({ id: demandExecutionLogs.id });
+      if (!logged) throw new ConflictException('未能记录任务分配，请刷新后重试');
       return created.id;
     }).catch((error: unknown) => {
       if (extractPostgresErrorCode(error) === '55P03') {

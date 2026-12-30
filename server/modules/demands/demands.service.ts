@@ -1787,8 +1787,9 @@ export class DemandsService {  private readonly logger = new Logger(DemandsServi
 
         if (mine.signMode === 'all') {
           if (pending.length > 1) {
-            await tx.update(demands).set({ updatedAt: now, updatedBy: userId })
+            const [saved] = await tx.update(demands).set({ updatedAt: now, updatedBy: userId })
               .where(eq(demands.id, id)).returning({ id: demands.id });
+            if (!saved) throw new ConflictException('需求已变化，请刷新后重新提交');
             return null;
           }
           // 已按配置位次排列。同一结论只取第一人的完整方案，与实际提交先后无关。
@@ -1807,12 +1808,15 @@ export class DemandsService {  private readonly logger = new Logger(DemandsServi
           evaluatorId = winner.approverUser;
           if (winner.id !== mine.id) fields = readEvaluationFields(winner.evaluationPayload);
         } else if (pending.length > 1) {
-          await tx.update(approvalTasks)
+          const skipped = await tx.update(approvalTasks)
             .set({ status: 'skipped', actedAt: now, updatedAt: now, updatedBy: userId })
             .where(and(
               eq(approvalTasks.demandId, id), eq(approvalTasks.nodeOrder, mine.nodeOrder),
               eq(approvalTasks.approverType, 'evaluation'), eq(approvalTasks.status, 'pending'),
-            ));
+            )).returning({ id: approvalTasks.id });
+          if (skipped.length !== pending.length - 1) {
+            throw new ConflictException('评估任务已变化，请刷新后重新提交');
+          }
         }
       }
 
