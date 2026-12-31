@@ -66,7 +66,7 @@ export class FeishuService implements OnApplicationBootstrap, OnModuleDestroy {
   /** 查用户所属部门（open_department_id 列表，open_id 视角） */
   async getUserDepartmentIds(openId: string): Promise<string[]> {
     const response = await this.getClient().contact.user.get({
-      params: { user_id_type: 'open_id' },
+      params: { user_id_type: 'open_id', department_id_type: 'open_department_id' },
       path: { user_id: openId },
     });
     if (response.code !== 0) {
@@ -75,5 +75,47 @@ export class FeishuService implements OnApplicationBootstrap, OnModuleDestroy {
       );
     }
     return response.data?.user?.department_ids ?? [];
+  }
+
+  /** 只用于新建表单预填。深层成员回溯到已同步的二级，身份不唯一则留给用户选择。 */
+  async matchFormDepartment(
+    ids: string[], rows: { id: string; parentId: string | null; openDepartmentId: string | null }[],
+  ): Promise<string | null> {
+    const byOpen = new Map(rows.map(row => [row.openDepartmentId, row]));
+    const parents = new Map<string, string>();
+    const matches = new Set<string>();
+    const roots = new Set<string>();
+    for (const start of new Set(ids)) {
+      if (start === '0') continue;
+      let id = start;
+      const seen = new Set<string>();
+      while (!byOpen.has(id)) {
+        if (id === '0' || seen.has(id) || parents.size >= 12) return null;
+        seen.add(id);
+        let parent = parents.get(id);
+        if (!parent) {
+          const response = await this.getClient().contact.department.get({
+            path: { department_id: id },
+            params: { department_id_type: 'open_department_id', user_id_type: 'open_id' },
+          });
+          const dept = response.data?.department;
+          if (response.code !== 0 || dept?.open_department_id !== id || dept.status?.is_deleted ||
+              !dept.parent_department_id) return null;
+          parent = dept.parent_department_id;
+          parents.set(id, parent);
+        }
+        id = parent;
+      }
+      const row = byOpen.get(id);
+      if (!row) return null;
+      if (row.parentId !== null) {
+        if (!rows.some(r => r.id === row.parentId && r.parentId === null)) return null;
+        matches.add(row.id);
+      } else if (start === id) {
+        roots.add(row.id);
+      } else return null;
+    }
+    if (matches.size > 0) return matches.size === 1 ? [...matches][0] : null;
+    return roots.size === 1 ? [...roots][0] : null;
   }
 }

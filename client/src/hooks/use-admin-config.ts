@@ -22,6 +22,7 @@ import type {
   DepartmentNode,
   DepartmentTreeNode,
   ExecutionAssigneeRule,
+  FeishuSyncApplyRequest,
   FeishuSyncApplyResult,
   FeishuSyncPreviewResult,
   ResolveApproverResult,
@@ -130,13 +131,16 @@ export function usePreviewFeishuSync() {
 
 export function useApplyFeishuSync() {
   const queryClient = useQueryClient();
-  return useMutation<FeishuSyncApplyResult, Error, void>({
-    mutationFn: () => applyFeishuSync(),
+  return useMutation<FeishuSyncApplyResult, Error, FeishuSyncApplyRequest>({
+    mutationFn: applyFeishuSync,
     retry: false,
     onSuccess: () => {
       void queryClient.invalidateQueries({ queryKey: ['departments'] });
       // 同步会写入/更新负责人映射，一并刷新
       void queryClient.invalidateQueries({ queryKey: ['deptLeaders'] });
+      void queryClient.invalidateQueries({ queryKey: ['deptLeader'] });
+      void queryClient.invalidateQueries({ queryKey: ['my-department'] });
+      void queryClient.invalidateQueries({ queryKey: ['analytics-dashboard'] });
     },
   });
 }

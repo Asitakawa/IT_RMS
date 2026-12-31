@@ -16,6 +16,7 @@ import type {
   DepartmentNode,
   DepartmentTreeNode,
   FeishuSyncApplyResult,
+  FeishuSyncApplyRequest,
   FeishuSyncPreviewResult,
 } from '@shared/api.interface';
 import { SaveDepartmentDto, UpdateDepartmentDto } from './admin-config.dto';
@@ -54,15 +55,15 @@ export class DepartmentsController {
   @Post('feishu-preview')
   @HttpCode(200)
   @CanRole(['admin', 'super_admin'])
-  async feishuPreview(): Promise<FeishuSyncPreviewResult> {
-    return this.departmentsSyncService.preview();
+  async feishuPreview(@Req() req: Request): Promise<FeishuSyncPreviewResult> {
+    return this.departmentsSyncService.preview(req.userContext.userId);
   }
 
   @Post('feishu-apply')
   @HttpCode(200)
   @CanRole(['admin', 'super_admin'])
-  async feishuApply(@Req() req: Request): Promise<FeishuSyncApplyResult> {
-    return this.departmentsSyncService.apply(req.userContext.userId);
+  async feishuApply(@Req() req: Request, @Body() selection: FeishuSyncApplyRequest): Promise<FeishuSyncApplyResult> {
+    return this.departmentsSyncService.apply(req.userContext.userId, selection);
   }
 
   @Delete(':id')

@@ -481,17 +481,12 @@ export class DemandsService {  private readonly logger = new Logger(DemandsServi
       if (!openId) return { departmentId: null };
       const openDepartmentIds = await this.feishuService.getUserDepartmentIds(openId);
       if (openDepartmentIds.length === 0) return { departmentId: null };
-      const rows: { id: string; parentId: string | null }[] = await this.db
-        .select({ id: departments.id, parentId: departments.parentId })
+      const rows = await this.db
+        .select({ id: departments.id, parentId: departments.parentId, openDepartmentId: departments.openDepartmentId })
         .from(departments)
-        .where(
-          and(
-            inArray(departments.openDepartmentId, openDepartmentIds),
-            eq(departments.enabled, true),
-          ),
-        );
-      const child = rows.find((row) => row.parentId !== null);
-      return { departmentId: child?.id ?? rows[0]?.id ?? null };
+        .where(eq(departments.enabled, true));
+      const departmentId = await this.feishuService.matchFormDepartment(openDepartmentIds, rows);
+      return { departmentId };
     } catch (error) {
       this.logger.warn(`解析用户所属部门失败：${String(error)}`);
       return { departmentId: null };

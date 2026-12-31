@@ -674,8 +674,11 @@ export interface FeishuSyncDepartmentPreview {
   /** 飞书原始层级路径（含并入的三级+部门，斜杠分隔） */
   feishuPath: string;
   leader: FeishuSyncLeaderPreview | null;
-  /** create = 系统无同名部门将新建；update = 按名字续用并回填 open_department_id；skip = 冲突不动 */
-  action: 'create' | 'update' | 'skip';
+  action: 'create' | 'bind' | 'rename' | 'move' | 'rename_move' | 'keep' | 'skip';
+  currentPath: string | null;
+  parentOpenId: string | null;
+  dependsOn: string[];
+  leaderState: 'resolved' | 'unset' | 'unavailable' | 'unmapped';
   skipReason: string | null;
   /** 负责人写入动作：set = 将写入/更新；skip = 未设置或无法映射跳过；keep = 与系统现值一致不动 */
   leaderAction: 'set' | 'skip' | 'keep';
@@ -685,6 +688,7 @@ export interface FeishuSyncDepartmentPreview {
 }
 
 export interface FeishuSyncPreviewResult {
+  version: string;
   /** 飞书租户公司名（权限范围降级拿不到根部门时为空字符串） */
   companyName: string;
   /** 映射后的两级部门平铺列表（大类在前，同级按飞书 order） */
@@ -695,6 +699,11 @@ export interface FeishuSyncPreviewResult {
   existingOnly: string[];
   stats: {
     feishuCount: number;
+    bind: number;
+    rename: number;
+    move: number;
+    rename_move: number;
+    keep: number;
     create: number;
     update: number;
     skip: number;
@@ -703,6 +712,13 @@ export interface FeishuSyncPreviewResult {
     leaderKeep: number;
   };
   fetchedAt: string;
+}
+
+export interface FeishuSyncApplyRequest {
+  version: string;
+  /** 两组键均为预览中的飞书部门标识。不能由客户端指定本地部门或负责人。 */
+  departmentIds: string[];
+  leaderDepartmentIds: string[];
 }
 
 export interface FeishuSyncApplyResult {

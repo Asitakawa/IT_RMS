@@ -4,6 +4,7 @@ import type {
   DepartmentNode,
   DepartmentTreeNode,
   ExecutionAssigneeRule,
+  FeishuSyncApplyRequest,
   FeishuSyncApplyResult,
   FeishuSyncPreviewResult,
   ResolveApproverResult,
@@ -89,13 +90,16 @@ export function previewFeishuSync(): Promise<FeishuSyncPreviewResult> {
   return apiRequest<FeishuSyncPreviewResult>({
     url: API_PATHS.departmentFeishuPreview,
     method: 'POST',
+    timeout: 60000,
   });
 }
 
-export function applyFeishuSync(): Promise<FeishuSyncApplyResult> {
+export function applyFeishuSync(body: FeishuSyncApplyRequest): Promise<FeishuSyncApplyResult> {
   return apiRequest<FeishuSyncApplyResult>({
     url: API_PATHS.departmentFeishuApply,
     method: 'POST',
+    timeout: 60000,
+    data: body,
   });
 }
 
